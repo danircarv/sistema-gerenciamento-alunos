@@ -2,6 +2,27 @@
 
 This is an IHP (Integrated Haskell Platform) project with a GitHub Actions workflow for continuous integration. For more information about IHP, see the [IHP Documentation](https://ihp.digitallyinduced.com/Guide/).
 
+## Rodando em outra máquina
+
+Pré-requisitos: Nix (multi-usuário, com flakes) e direnv. No Windows, use o WSL (Ubuntu); o Nix não roda nativamente no Windows.
+
+1. **Use um usuário comum, nunca o root.** O PostgreSQL se recusa a rodar como root (`initdb: cannot be run as root`), então o `devenv up` falha. Não rode com `sudo`. No WSL, se o Ubuntu abre direto como root:
+   ```bash
+   adduser seu-usuario && usermod -aG sudo seu-usuario
+   printf '[user]\ndefault=seu-usuario\n' | sudo tee -a /etc/wsl.conf
+   ```
+   Depois, no PowerShell: `wsl --terminate Ubuntu` e abra o Ubuntu de novo.
+2. **Clone dentro do Linux** (`~/`), não em `/mnt/c/...`. Nas pastas do Windows o Postgres não consegue criar o banco (permissões e sockets) e tudo fica lento. Se o clone foi feito com `sudo`, corrija o dono: `sudo chown -R "$USER" ~/sistema-gerenciamento-alunos`.
+3. **Libere o cache do IHP** (senão o Nix compila tudo do zero, o que pode levar horas). Em `/etc/nix/nix.conf`, adicione seu usuário em `trusted-users = root seu-usuario` e reinicie o daemon: `sudo systemctl restart nix-daemon`.
+4. **Ative o direnv** no seu shell (`eval "$(direnv hook bash)"` no `~/.bashrc` ou `eval "$(direnv hook zsh)"` no `~/.zshrc`) e, na pasta do projeto, rode uma vez:
+   ```bash
+   direnv allow
+   ```
+   Sem isso aparece `devenv: command not found`.
+5. **Suba o app:** `devenv up` e acesse http://localhost:8000. As portas 8000, 8001 e 8002 precisam estar livres.
+
+Banco de dados num clone novo: o primeiro `devenv up` cria o banco a partir de `Application/Schema.sql` e `Application/Fixtures.sql`, que já contêm todas as migrations. **Não rode `migrate` num clone novo**: ele tentaria aplicar de novo o que já existe e falharia (ex.: `column "weight" already exists`). Use `migrate` só num banco já existente, depois de puxar migrations novas (`git pull`).
+
 ## Usuários de teste (ambiente de desenvolvimento)
 
 Criados por `Application/Fixtures.sql`. São só para desenvolvimento local; não use em produção.

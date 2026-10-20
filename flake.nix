@@ -74,6 +74,14 @@
                     # Telemetria do IHP desativada: o servidor de telemetria retorna 500 e derruba o RunDevServer
                     env.IHP_TELEMETRY_DISABLED = "1";
 
+                    # O PostgreSQL se recusa a rodar como root; avisa antes de o `devenv up` falhar.
+                    enterShell = ''
+                        if [ "$(id -u)" = "0" ]; then
+                            echo "AVISO: você está como root. O PostgreSQL não roda como root, então o devenv up vai falhar." >&2
+                            echo "       Use um usuário comum (veja 'Rodando em outra máquina' no README.md)." >&2
+                        fi
+                    '';
+
                     # Start Mailhog on local development to catch outgoing emails
                     # services.mailhog.enable = true;
 
