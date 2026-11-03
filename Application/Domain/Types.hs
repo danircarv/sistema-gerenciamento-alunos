@@ -40,5 +40,7 @@ data ErroValidacao
     | EmailInvalido Text
     | RaInvalido Text
     | SemestreInvalido Text
+    | CpfInvalido Text
+    | SenhaFraca
     | QuantidadeDeNotasIncorreta Int Int -- ^ Quantidade esperada, quantidade recebida
     deriving (Eq, Show)

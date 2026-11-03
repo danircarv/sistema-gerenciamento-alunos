@@ -17,5 +17,5 @@ exigirAcesso recurso operacao = do
     ensureIsUser
     let papel = currentUser.role_
     unless (podeAcessar papel recurso operacao) do
-        setErrorMessage ("O perfil " <> descreverPapel papel <> " só pode consultar " <> descreverRecurso recurso <> ".")
+        setErrorMessage (mensagemDeAcessoNegado papel recurso)
         earlyReturn (redirectToPath "/")

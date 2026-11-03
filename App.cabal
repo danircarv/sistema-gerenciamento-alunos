@@ -29,6 +29,8 @@ executable App
   	base,
   	wai,
     text,
+    crypton,
+    memory,
     hspec,
     ihp-hspec
   hs-source-dirs:      .

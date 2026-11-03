@@ -32,7 +32,9 @@
                         base
                         wai
                         text
-                        # ihp-mail           # Email support: https://ihp.digitallyinduced.com/Guide/mail.html
+                        crypton
+                        memory
+                        # ihp-mail          # Email support: https://ihp.digitallyinduced.com/Guide/mail.html
                         # ihp-datasync       # Real-time DataSync
                         # ihp-job-dashboard  # Job dashboard UI
                         # ihp-typed-sql      # Type-safe SQL queries

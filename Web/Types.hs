@@ -20,6 +20,15 @@ data SessionsController
 
 data StaticController = WelcomeAction deriving (Eq, Show, Data)
 
+data UsersController
+    = UsersAction
+    | NewUserAction
+    | CreateUserAction
+    | EditUserAction { userId :: !(Id User) }
+    | UpdateUserAction { userId :: !(Id User) }
+    | DeleteUserAction { userId :: !(Id User) }
+    deriving (Eq, Show, Data)
+
 data StudentsController
     = StudentsAction
     | NewStudentAction

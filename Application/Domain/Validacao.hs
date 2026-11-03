@@ -8,12 +8,14 @@ module Application.Domain.Validacao
     , validarEmail
     , validarRa
     , validarSemestre
+    , validarSenha
+    , textoOpcional
     , validarAvaliacao
     , mensagemErro
     ) where
 
 import IHP.Prelude
-import Data.Char (isDigit)
+import Data.Char (isAlpha, isDigit)
 import qualified Data.Text as Text
 import Application.Domain.Types
 
@@ -69,6 +71,16 @@ validarSemestre valor = case Text.splitOn "." limpo of
   where
     limpo = Text.strip valor
 
+textoOpcional :: Maybe Text -> Maybe Text
+textoOpcional valor = do
+    limpo <- Text.strip <$> valor
+    if Text.null limpo then Nothing else Just limpo
+
+validarSenha :: Text -> Either ErroValidacao Text
+validarSenha senha
+    | Text.length senha >= 8 && Text.any isDigit senha && Text.any isAlpha senha = Right senha
+    | otherwise = Left SenhaFraca
+
 validarAvaliacao :: Avaliacao -> Either ErroValidacao Avaliacao
 validarAvaliacao Avaliacao { descricao, nota, peso } = do
     descricaoValida <- validarNaoVazio "descrição" descricao
@@ -84,6 +96,8 @@ mensagemErro = \case
     EmailInvalido _ -> "Informe um e-mail válido, por exemplo nome@email.com"
     RaInvalido _ -> "A matrícula deve ter 7 dígitos, por exemplo 2026001"
     SemestreInvalido _ -> "Use o formato AAAA.S, por exemplo 2026.2"
+    CpfInvalido _ -> "CPF inválido: confira os 11 dígitos"
+    SenhaFraca -> "A senha precisa de pelo menos 8 caracteres, com letras e números"
     QuantidadeDeNotasIncorreta esperado recebido ->
         "Eram esperadas " <> tshow esperado <> " notas, mas foram informadas " <> tshow recebido
   where

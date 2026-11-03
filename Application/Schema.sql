@@ -13,7 +13,8 @@ CREATE TABLE students (
     name TEXT NOT NULL,
     email TEXT NOT NULL UNIQUE,
     registration_number TEXT NOT NULL UNIQUE,
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    cpf TEXT DEFAULT NULL
 );
 CREATE TABLE courses (
     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY NOT NULL,

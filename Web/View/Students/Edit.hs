@@ -20,6 +20,7 @@ renderForm student = formFor student [hsx|
     {(textField #name)}
     {(textField #email)}
     {(textField #registrationNumber)}
+    {(textField #cpf) { fieldLabel = "CPF", placeholder = "000.000.000-00", helpText = "Opcional. Fica cifrado no banco e só o administrador vê completo." }}
     {submitButton}
 
 |]

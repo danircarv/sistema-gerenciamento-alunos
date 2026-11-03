@@ -32,7 +32,7 @@ instance Controller EnrollmentsController where
 
     action NewEnrollmentAction = do
         let enrollment = newRecord
-        (students, courses) <- opcoesDoFormulario
+        (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
         render NewView { .. }
 
     action ShowEnrollmentAction { enrollmentId } = do
@@ -48,36 +48,33 @@ instance Controller EnrollmentsController where
 
     action EditEnrollmentAction { enrollmentId } = do
         enrollment <- fetch enrollmentId
-        (students, courses) <- opcoesDoFormulario
+        (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
         render EditView { .. }
 
     action UpdateEnrollmentAction { enrollmentId } = do
         enrollment <- fetch enrollmentId
         enrollment
-            |> buildEnrollment
-            |> validarMatriculaUnica
-            >>= ifValid \case
-                Left enrollment -> do
-                    (students, courses) <- opcoesDoFormulario
-                    render EditView { .. }
-                Right enrollment -> do
+            |> fill @'["studentId", "courseId", "semester"]
+            |> pipelineDaMatricula
+                (\enrollment -> do
+                    (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
+                    render EditView { .. })
+                (\enrollment -> do
                     enrollment <- enrollment |> updateRecord
-                    setSuccessMessage "Enrollment updated"
-                    redirectTo ShowEnrollmentAction { .. }
+                    setSuccessMessage "Matrícula atualizada"
+                    redirectTo ShowEnrollmentAction { .. })
 
     action CreateEnrollmentAction = do
-        let enrollment = newRecord @Enrollment
-        enrollment
-            |> buildEnrollment
-            |> validarMatriculaUnica
-            >>= ifValid \case
-                Left enrollment -> do
-                    (students, courses) <- opcoesDoFormulario
-                    render NewView { .. }
-                Right enrollment -> do
+        newRecord @Enrollment
+            |> fill @'["studentId", "courseId", "semester"]
+            |> pipelineDaMatricula
+                (\enrollment -> do
+                    (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
+                    render NewView { .. })
+                (\enrollment -> do
                     enrollment <- enrollment |> createRecord
-                    setSuccessMessage "Enrollment created"
-                    redirectTo ShowEnrollmentAction { enrollmentId = enrollment.id }
+                    setSuccessMessage "Matrícula criada"
+                    redirectTo ShowEnrollmentAction { enrollmentId = enrollment.id })
 
     action DeleteEnrollmentAction { enrollmentId } = do
         enrollment <- fetch enrollmentId
@@ -85,26 +82,25 @@ instance Controller EnrollmentsController where
         setSuccessMessage "Enrollment deleted"
         redirectTo EnrollmentsAction
 
-buildEnrollment enrollment = enrollment
-    |> fill @'["studentId", "courseId", "semester"]
-    |> validateField #semester (validarCom validarSemestre)
-
-opcoesDoFormulario :: (?modelContext :: ModelContext) => IO ([Student], [Course])
+opcoesDoFormulario :: (?modelContext :: ModelContext) => IO ([Student], [Course], [Text])
 opcoesDoFormulario = do
     students <- query @Student |> orderBy #name |> fetch
     courses <- query @Course |> orderBy #name |> fetch
-    pure (students, courses)
+    sugestoes <- semestresSugeridos
+    pure (students, courses, sugestoes)
 
-validarMatriculaUnica :: (?modelContext :: ModelContext) => Enrollment -> IO Enrollment
-validarMatriculaUnica enrollment
-    | isJust (getValidationFailure #semester enrollment) = pure enrollment
-    | otherwise = do
-    jaExiste <- query @Enrollment
+-- | Liga o pipeline puro em CPS ao IHP: as duas continuações são as ações de
+-- rejeitar (mostrar o formulário com o erro) e aceitar (gravar).
+pipelineDaMatricula :: (?modelContext :: ModelContext, ?context :: ControllerContext) => (Enrollment -> IO r) -> (Enrollment -> IO r) -> Enrollment -> IO r
+pipelineDaMatricula rejeitar aceitar enrollment = do
+    outras <- query @Enrollment
         |> filterWhere (#studentId, enrollment.studentId)
-        |> filterWhere (#courseId, enrollment.courseId)
-        |> filterWhere (#semester, enrollment.semester)
         |> filterWhereNot (#id, enrollment.id)
-        |> fetchExists
-    pure if jaExiste
-        then enrollment |> attachFailure #semester "Este aluno já está matriculado neste curso neste semestre"
-        else enrollment
+        |> fetch
+    let configuracao = getAppConfig @Configuracao
+    processarMatricula
+        configuracao.matriculasPorSemestre
+        [PedidoMatricula { cursoPedido = outra.courseId, semestrePedido = outra.semester } | outra <- outras]
+        PedidoMatricula { cursoPedido = enrollment.courseId, semestrePedido = enrollment.semester }
+        (\erro -> rejeitar (enrollment |> attachFailure #semester (mensagemErroMatricula erro)))
+        (\pedido -> aceitar (enrollment |> set #semester pedido.semestrePedido))

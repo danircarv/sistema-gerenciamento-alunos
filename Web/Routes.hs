@@ -13,6 +13,15 @@ POST /CreateSession CreateSessionAction
 DELETE /DeleteSession DeleteSessionAction
 |]
 
+[routes|UsersController
+GET /Users UsersAction
+GET /NewUser NewUserAction
+POST /CreateUser CreateUserAction
+GET /EditUser?userId EditUserAction
+POST /UpdateUser?userId UpdateUserAction
+DELETE /DeleteUser?userId DeleteUserAction
+|]
+
 [routes|StudentsController
 GET /Students StudentsAction
 GET /NewStudent NewStudentAction

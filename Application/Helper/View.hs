@@ -2,11 +2,16 @@ module Application.Helper.View
     ( classeSituacao
     , renderSituacao
     , indicador
+    , seletorDePapel
     , module Application.Domain.Types
     , module Application.Domain.Media
     , module Application.Domain.Conversao
     , module Application.Domain.Acesso
     , module Application.Domain.Relatorio
+    , module Application.Domain.Cpf
+    , module Application.Domain.Configuracao
+    , module Application.Domain.Colecoes
+    , module Application.Domain.Painel
     ) where
 
 import IHP.ViewPrelude
@@ -16,6 +21,10 @@ import Application.Domain.Media
 import Application.Domain.Conversao
 import Application.Domain.Acesso
 import Application.Domain.Relatorio
+import Application.Domain.Cpf
+import Application.Domain.Configuracao
+import Application.Domain.Colecoes
+import Application.Domain.Painel
 
 classeSituacao :: Situacao -> Text
 classeSituacao Aprovado = "bg-success"
@@ -45,3 +54,22 @@ instance CanSelect Course where
     type SelectValue Course = Id Course
     selectValue course = course.id
     selectLabel course = course.code <> " · " <> course.name
+
+-- | Escrito à mão porque o 'selectField' do IHP gera o rótulo padrão a partir do
+-- nome do campo, e o parser dele quebra com o sublinhado de @role_@.
+seletorDePapel :: User -> Html
+seletorDePapel user = [hsx|
+    <div class="mb-3">
+        <label class="form-label" for="user_role">Perfil</label>
+        <select id="user_role" name="role_" class={"form-select" <> classeDeErro}>
+            {forEach [minBound .. maxBound] opcao}
+        </select>
+        {forEach (maybeToList erro) mensagem}
+    </div>
+|]
+  where
+    erro = getValidationFailure #role_ user
+    classeDeErro :: Text
+    classeDeErro = if isJust erro then " is-invalid" else ""
+    opcao papel = [hsx|<option value={inputValue papel} selected={papel == user.role_}>{descreverPapel papel}</option>|]
+    mensagem texto = [hsx|<div class="invalid-feedback">{texto}</div>|]

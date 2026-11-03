@@ -11,11 +11,13 @@ import Web.Controller.Courses
 import Web.Controller.Students
 import Web.Controller.Static
 import Web.Controller.Sessions
+import Web.Controller.Users
 
 instance FrontController WebApplication where
     controllers = 
         [ startPage WelcomeAction
         , parseRoute @SessionsController
+        , parseRoute @UsersController
         -- Generator Marker
         , parseRoute @GradesController
         , parseRoute @EnrollmentsController

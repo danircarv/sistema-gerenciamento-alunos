@@ -23,6 +23,8 @@ Pré-requisitos: Nix (multi-usuário, com flakes) e direnv. No Windows, use o WS
 
 Banco de dados num clone novo: o primeiro `devenv up` cria o banco a partir de `Application/Schema.sql` e `Application/Fixtures.sql`, que já contêm todas as migrations. **Não rode `migrate` num clone novo**: ele tentaria aplicar de novo o que já existe e falharia (ex.: `column "weight" already exists`). Use `migrate` só num banco já existente, depois de puxar migrations novas (`git pull`).
 
+Chave de criptografia: o CPF dos alunos é gravado cifrado (AES-256-GCM). Em desenvolvimento o app usa a chave fixa de `Config/Config.hs`. Em produção, defina `APP_CHAVE_CRIPTOGRAFIA` com 32 bytes em base64 (`head -c 32 /dev/urandom | base64`); sem ela o app não sobe. Trocar a chave deixa ilegíveis os CPFs já gravados.
+
 ## Usuários de teste (ambiente de desenvolvimento)
 
 Criados por `Application/Fixtures.sql`. São só para desenvolvimento local; não use em produção.

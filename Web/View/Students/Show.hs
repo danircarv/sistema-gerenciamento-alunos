@@ -1,13 +1,19 @@
 module Web.View.Students.Show where
 import Web.View.Prelude
 
-data ShowView = ShowView { student :: Student, matriculas :: [Matricula] }
+data ShowView = ShowView
+    { student :: Student
+    , matriculas :: [Matricula]
+    , cpfExibido :: Maybe Text
+    , cpfNoBanco :: Maybe Text
+    }
 
 instance View ShowView where
     html ShowView { .. } = [hsx|
         {breadcrumb}
         <h1>{student.name}</h1>
-        <p class="text-muted">{student.email} · Registration {student.registrationNumber}</p>
+        <p class="text-muted">{student.email} · Registration {student.registrationNumber} · CPF {fromMaybe "não informado" cpfExibido}</p>
+        {renderCpfNoBanco cpfNoBanco}
 
         <div class="row g-3 mb-4">
             {indicador "Média geral" (formatarMedia (mediaGeral matriculas))}
@@ -38,4 +44,13 @@ renderLinha matricula@Matricula { curso = Curso { codigoCurso, nomeCurso }, seme
         <td>{formatarMedia (mediaDaMatricula matricula)}</td>
         <td>{renderSituacao (situacaoDaMatricula matricula)}</td>
     </tr>
+|]
+
+renderCpfNoBanco :: Maybe Text -> Html
+renderCpfNoBanco Nothing = mempty
+renderCpfNoBanco (Just cifrado) = [hsx|
+    <details class="mb-4">
+        <summary class="text-muted small">Como o CPF está gravado no banco (AES-256-GCM)</summary>
+        <code class="small text-break">{cifrado}</code>
+    </details>
 |]

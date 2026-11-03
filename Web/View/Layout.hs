@@ -43,12 +43,15 @@ renderMenu (Just user) = [hsx|
         <a class="nav-link" href={CoursesAction}>Courses</a>
         <a class="nav-link" href={EnrollmentsAction}>Enrollments</a>
         <a class="nav-link" href={GradesAction}>Grades</a>
+        {when (podeAcessar user.role_ Usuarios Ler) linkUsuarios}
     </div>
     <div class="navbar-nav align-items-center">
         <span class="navbar-text me-3">{user.name} · <span class="badge bg-secondary">{descreverPapel user.role_}</span></span>
         <a class="nav-link js-delete js-delete-no-confirm" href={DeleteSessionAction}>Sair</a>
     </div>
 |]
+  where
+    linkUsuarios = [hsx|<a class="nav-link" href={UsersAction}>Usuários</a>|]
 
 stylesheets :: Html
 stylesheets = [hsx|
