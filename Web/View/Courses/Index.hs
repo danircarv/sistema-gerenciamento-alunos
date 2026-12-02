@@ -7,14 +7,14 @@ instance View IndexView where
     html IndexView { .. } = [hsx|
         {breadcrumb}
 
-        <h1>Index<a href={pathTo NewCourseAction} class="btn btn-primary ms-4">+ New</a></h1>
+        <h1>Cursos <a href={pathTo NewCourseAction} class="btn btn-primary ms-4">+ Novo</a></h1>
         <div class="table-responsive">
             <table class="table">
                 <thead>
                     <tr>
-                        <th>Name</th>
-                        <th>Code</th>
-                        <th>Matriculados</th>
+                        <th>Nome</th>
+                        <th>Código</th>
+                        <th>Matrículas ativas</th>
                         <th>Média da turma</th>
                         <th></th>
                         <th></th>
@@ -23,12 +23,11 @@ instance View IndexView where
                 </thead>
                 <tbody>{forEach linhas renderCourse}</tbody>
             </table>
-
         </div>
     |]
         where
             breadcrumb = renderBreadcrumb
-                [ breadcrumbLink "Courses" CoursesAction
+                [ breadcrumbLink "Cursos" CoursesAction
                 ]
 
 renderCourse :: (Course, ResumoCurso) -> Html
@@ -38,8 +37,8 @@ renderCourse (course, resumo) = [hsx|
         <td>{course.code}</td>
         <td>{tshow resumo.matriculados}</td>
         <td>{formatarMedia resumo.mediaDaTurma}</td>
-        <td><a href={ShowCourseAction course.id}>Show</a></td>
-        <td><a href={EditCourseAction course.id} class="text-muted">Edit</a></td>
-        <td><a href={DeleteCourseAction course.id} class="js-delete text-muted">Delete</a></td>
+        <td><a href={ShowCourseAction course.id}>Ver</a></td>
+        <td><a href={EditCourseAction course.id} class="text-muted">Editar</a></td>
+        <td><a href={DeleteCourseAction course.id} class="js-delete text-muted" data-confirm="Excluir este curso? Todas as matrículas e notas dele também serão apagadas.">Excluir</a></td>
     </tr>
 |]

@@ -10,14 +10,14 @@ import Application.Helper.View
 defaultLayout :: Html -> Html
 defaultLayout inner = [hsx|
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
     <head>
         {metaTags}
 
         {stylesheets}
         {scripts}
 
-        <title>{pageTitleOrDefault "App"}</title>
+        <title>{pageTitleOrDefault "Gestão de Alunos"}</title>
     </head>
     <body>
         <nav class="navbar navbar-expand bg-body-tertiary border-bottom">
@@ -39,10 +39,10 @@ renderMenu Nothing = mempty
 renderMenu (Just user) = [hsx|
     <div class="navbar-nav me-auto">
         <a class="nav-link" href={WelcomeAction}>Painel</a>
-        <a class="nav-link" href={StudentsAction}>Students</a>
-        <a class="nav-link" href={CoursesAction}>Courses</a>
-        <a class="nav-link" href={EnrollmentsAction}>Enrollments</a>
-        <a class="nav-link" href={GradesAction}>Grades</a>
+        <a class="nav-link" href={StudentsAction}>Alunos</a>
+        <a class="nav-link" href={CoursesAction}>Cursos</a>
+        <a class="nav-link" href={EnrollmentsAction}>Matrículas</a>
+        <a class="nav-link" href={GradesAction}>Notas</a>
         {when (podeAcessar user.role_ Usuarios Ler) linkUsuarios}
     </div>
     <div class="navbar-nav align-items-center">
@@ -86,9 +86,8 @@ metaTags :: Html
 metaTags = [hsx|
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no"/>
-    <meta property="og:title" content="App"/>
+    <meta property="og:title" content="Gestão de Alunos"/>
     <meta property="og:type" content="website"/>
-    <meta property="og:url" content="TODO"/>
-    <meta property="og:description" content="TODO"/>
+    <meta property="og:description" content="Sistema de gerenciamento de alunos, cursos, matrículas e notas"/>
     {autoRefreshMeta}
 |]

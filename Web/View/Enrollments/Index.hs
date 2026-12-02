@@ -14,16 +14,18 @@ instance View IndexView where
     html IndexView { .. } = [hsx|
         {breadcrumb}
 
-        <h1>Index<a href={pathTo NewEnrollmentAction} class="btn btn-primary ms-4">+ New</a></h1>
+        <h1>Matrículas <a href={pathTo NewEnrollmentAction} class="btn btn-primary ms-4">+ Nova</a></h1>
+        <p class="text-muted">Matrícula não é alterada: para mudar curso ou semestre, use "Trocar". A anterior fica encerrada no histórico.</p>
         <div class="table-responsive">
             <table class="table">
                 <thead>
                     <tr>
-                        <th>Student</th>
-                        <th>Course</th>
-                        <th>Semester</th>
+                        <th>Aluno</th>
+                        <th>Curso</th>
+                        <th>Semestre</th>
+                        <th>Estado</th>
                         <th>Média</th>
-                        <th>Situação</th>
+                        <th>Situação em curso</th>
                         <th></th>
                         <th></th>
                         <th></th>
@@ -31,24 +33,31 @@ instance View IndexView where
                 </thead>
                 <tbody>{forEach linhas renderEnrollment}</tbody>
             </table>
-
         </div>
     |]
         where
             breadcrumb = renderBreadcrumb
-                [ breadcrumbLink "Enrollments" EnrollmentsAction
+                [ breadcrumbLink "Matrículas" EnrollmentsAction
                 ]
 
 renderEnrollment :: LinhaMatricula -> Html
 renderEnrollment LinhaMatricula { .. } = [hsx|
-    <tr>
+    <tr class={classeDaLinha}>
         <td>{student.name}</td>
         <td>{course.code} · {course.name}</td>
         <td>{enrollment.semester}</td>
+        <td>{renderEstado enrollment.status}</td>
         <td>{formatarMedia media}</td>
         <td>{renderSituacao (classificar media)}</td>
-        <td><a href={ShowEnrollmentAction enrollment.id}>Show</a></td>
-        <td><a href={EditEnrollmentAction enrollment.id} class="text-muted">Edit</a></td>
-        <td><a href={DeleteEnrollmentAction enrollment.id} class="js-delete text-muted">Delete</a></td>
+        <td><a href={ShowEnrollmentAction enrollment.id}>Ver</a></td>
+        <td>{trocar}</td>
+        <td><a href={DeleteEnrollmentAction enrollment.id} class="js-delete text-muted" data-confirm="Excluir esta matrícula? As notas dela também serão apagadas.">Excluir</a></td>
     </tr>
 |]
+  where
+    ativa = enrollment.status == Ativa
+    classeDaLinha :: Text
+    classeDaLinha = if ativa then "" else "text-muted"
+    trocar
+        | ativa = [hsx|<a href={NewTransferAction enrollment.id} class="text-muted">Trocar</a>|]
+        | otherwise = mempty

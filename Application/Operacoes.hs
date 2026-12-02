@@ -1,0 +1,111 @@
+{-# LANGUAGE PackageImports #-}
+module Application.Operacoes
+    ( Operacao
+    , executar
+    , comResultado
+    , falhar
+    , exigir
+    , noBanco
+    , emTransacao
+    , cifrarCampo
+    , matricular
+    , trocarMatricula
+    , naMatriculaAtiva
+    ) where
+
+import IHP.ControllerPrelude
+import IHP.ModelSupport.Types (HasqlError, HasqlSessionError, RecordNotFoundException)
+import qualified Control.Exception as Exception
+import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
+import qualified Data.Bifunctor as Bifunctor
+import "crypton" Crypto.Random (getRandomBytes)
+import Generated.Types
+import Application.Domain.Types
+import Application.Domain.Configuracao (Configuracao (..))
+import Application.Domain.Criptografia
+import Application.Domain.Erros
+import Application.Domain.PipelineMatricula
+
+-- | Uma operação que faz IO e pode falhar com um 'ErroAplicacao' em vez de
+-- lançar exceção. Os passos se encadeiam com @do@ e o primeiro erro interrompe o resto.
+type Operacao = ExceptT ErroAplicacao IO
+
+executar :: Operacao a -> IO (Either ErroAplicacao a)
+executar = runExceptT
+
+-- | Roda a operação e entrega o resultado a uma das duas continuações.
+comResultado :: Operacao a -> (ErroAplicacao -> IO r) -> (a -> IO r) -> IO r
+comResultado operacao seErro seOk = runExceptT operacao >>= either seErro seOk
+
+falhar :: ErroAplicacao -> Operacao a
+falhar = throwE
+
+exigir :: (erro -> ErroAplicacao) -> Either erro a -> Operacao a
+exigir converter = except . Bifunctor.first converter
+
+-- | Executa um acesso ao banco transformando as exceções do banco em 'Left'.
+-- Só essas exceções são capturadas: as que o IHP usa para responder a requisição passam direto.
+noBanco :: IO a -> Operacao a
+noBanco acao = ExceptT ((Right <$> acao) `Exception.catches`
+    [ Exception.Handler \(erro :: HasqlError) -> pure (Left (erroDoBanco (tshow erro)))
+    , Exception.Handler \(erro :: HasqlSessionError) -> pure (Left (erroDoBanco (tshow erro)))
+    , Exception.Handler \(_ :: RecordNotFoundException) -> pure (Left (NaoEncontrado "registro"))
+    ])
+
+newtype Desfazer = Desfazer ErroAplicacao deriving (Show)
+
+instance Exception Desfazer
+
+-- | Roda a operação numa transação. Se ela terminar em 'Left', a exceção
+-- 'Desfazer' faz o IHP dar rollback e o erro volta como 'Left'.
+emTransacao :: (?modelContext :: ModelContext) => ((?modelContext :: ModelContext) => Operacao a) -> Operacao a
+emTransacao operacao = ExceptT $
+    Exception.handle (\(Desfazer erro) -> pure (Left erro))
+        (withTransaction (runExceptT operacao >>= either (Exception.throwIO . Desfazer) (pure . Right)))
+
+cifrarCampo :: ChaveDeCriptografia -> Text -> Operacao Text
+cifrarCampo chave texto = do
+    nonce <- lift (getRandomBytes tamanhoDoNonce)
+    maybe (falhar FalhaDeCriptografia) pure (cifrarComNonce chave nonce texto)
+
+pedidoDe :: Enrollment -> PedidoMatricula (Id Course)
+pedidoDe enrollment = PedidoMatricula { cursoPedido = enrollment.courseId, semestrePedido = enrollment.semester }
+
+-- | Passa o pedido pelo pipeline em CPS. A matrícula que está sendo substituída
+-- não conta para o limite, porque será encerrada na mesma transação.
+validarPedido :: (?modelContext :: ModelContext) => Configuracao -> Maybe (Id Enrollment) -> Enrollment -> Operacao Enrollment
+validarPedido configuracao substituida enrollment = do
+    doAluno <- noBanco (query @Enrollment |> filterWhere (#studentId, enrollment.studentId) |> fetch)
+    let ativas = [pedidoDe outra | outra <- doAluno, outra.status == Ativa, Just outra.id /= substituida]
+        todas = map pedidoDe doAluno
+    pedido <- exigir ErroDeMatricula
+        (processarMatricula configuracao.matriculasPorSemestre ativas todas (pedidoDe enrollment) Left Right)
+    pure (enrollment |> set #semester pedido.semestrePedido)
+
+matricular :: (?modelContext :: ModelContext) => Configuracao -> Enrollment -> Operacao Enrollment
+matricular configuracao enrollment = do
+    validada <- validarPedido configuracao Nothing enrollment
+    noBanco (createRecord validada)
+
+-- | Em vez de alterar a matrícula, encerra a antiga (que fica no histórico com
+-- as notas) e cria uma nova ligada a ela. Tudo ou nada: roda numa transação.
+trocarMatricula :: (?modelContext :: ModelContext) => Configuracao -> Id Enrollment -> Enrollment -> Operacao Enrollment
+trocarMatricula configuracao antigaId nova = emTransacao do
+    antiga <- noBanco (fetch antigaId)
+    exigir ErroDeMatricula (exigirAtiva antiga.status)
+    validada <- validarPedido configuracao (Just antiga.id) (nova |> set #studentId antiga.studentId)
+    criada <- noBanco (createRecord validada)
+    agora <- lift getCurrentTime
+    _ <- noBanco (antiga
+        |> set #status Encerrada
+        |> set #closedAt (Just agora)
+        |> set #replacedById (Just criada.id)
+        |> updateRecord)
+    pure criada
+
+-- | Só mexe em notas de matrícula ativa: as encerradas são histórico.
+naMatriculaAtiva :: (?modelContext :: ModelContext) => Id Enrollment -> IO a -> Operacao a
+naMatriculaAtiva matriculaId acao = do
+    matricula <- noBanco (fetch matriculaId)
+    exigir ErroDeMatricula (exigirAtiva matricula.status)
+    noBanco acao

@@ -7,8 +7,9 @@ instance Controller StaticController where
 
     action WelcomeAction = do
         matriculas <- carregarMatriculas
+        alunos <- carregarAlunos
         cursos <- map cursoDeCourse <$> (query @Course |> orderBy #name |> fetch)
-        let configuracao = getAppConfig @Configuracao
+        let configuracao = configuracaoDaAplicacao
             filtros = lerFiltros (paramOrNothing "curso") (paramOrNothing "semestre") (paramOrNothing "situacao")
-            painel = runReader (montarPainel cursos filtros matriculas) configuracao
+            painel = runReader (montarPainel cursos alunos filtros matriculas) configuracao
         render WelcomeView { .. }

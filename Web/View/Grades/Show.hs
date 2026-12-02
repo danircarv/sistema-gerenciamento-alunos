@@ -1,22 +1,22 @@
 module Web.View.Grades.Show where
 import Web.View.Prelude
+import Web.View.Grades.Index (rotuloDaMatricula)
 
-data ShowView = ShowView { grade :: Grade }
+data ShowView = ShowView { grade :: Grade, opcoes :: [OpcaoMatricula] }
 
 instance View ShowView where
     html ShowView { .. } = [hsx|
         {breadcrumb}
-        <h1>Show Grade</h1>
+        <h1>Nota</h1>
         <dl>
-            <dt>Enrollment Id</dt><dd>{grade.enrollmentId}</dd>
-            <dt>Description</dt><dd>{grade.description}</dd>
-            <dt>Value</dt><dd>{grade.value}</dd>
-            <dt>Weight</dt><dd>{grade.weight}</dd>
+            <dt>Matrícula</dt><dd><a href={ShowEnrollmentAction grade.enrollmentId}>{rotuloDaMatricula opcoes grade}</a></dd>
+            <dt>Descrição</dt><dd>{grade.description}</dd>
+            <dt>Nota</dt><dd>{formatarNota grade.value}</dd>
+            <dt>Peso</dt><dd>{formatarNota grade.weight}</dd>
         </dl>
-
     |]
         where
             breadcrumb = renderBreadcrumb
-                            [ breadcrumbLink "Grades" GradesAction
-                            , breadcrumbText "Show Grade"
+                            [ breadcrumbLink "Notas" GradesAction
+                            , breadcrumbText "Nota"
                             ]

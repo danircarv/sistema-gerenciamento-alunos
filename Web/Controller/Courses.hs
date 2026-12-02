@@ -14,7 +14,7 @@ instance Controller CoursesController where
 
     action CoursesAction = do
         courses <- query @Course |> orderBy #name |> fetch
-        matriculas <- carregarMatriculas
+        matriculas <- matriculasAtivas <$> carregarMatriculas
         let linhas = zip courses (resumoPorCurso (map cursoDeCourse courses) matriculas)
         render IndexView { .. }
 
@@ -25,7 +25,7 @@ instance Controller CoursesController where
     action ShowCourseAction { courseId } = do
         course <- fetch courseId
         matriculas <- matriculasDoCurso course.code <$> carregarMatriculas
-        let resumo = resumoDoCurso matriculas (cursoDeCourse course)
+        let resumo = resumoDoCurso (matriculasAtivas matriculas) (cursoDeCourse course)
         render ShowView { .. }
 
     action EditCourseAction { courseId } = do
@@ -41,8 +41,8 @@ instance Controller CoursesController where
                 Left course -> render EditView { .. }
                 Right course -> do
                     course <- course |> updateRecord
-                    setSuccessMessage "Course updated"
-                    redirectTo EditCourseAction { .. }
+                    setSuccessMessage "Curso atualizado"
+                    redirectTo ShowCourseAction { .. }
 
     action CreateCourseAction = do
         let course = newRecord @Course
@@ -53,16 +53,18 @@ instance Controller CoursesController where
                 Left course -> render NewView { .. }
                 Right course -> do
                     course <- course |> createRecord
-                    setSuccessMessage "Course created"
+                    setSuccessMessage "Curso cadastrado"
                     redirectTo CoursesAction
 
     action DeleteCourseAction { courseId } = do
         course <- fetch courseId
         deleteRecord course
-        setSuccessMessage "Course deleted"
+        setSuccessMessage "Curso excluído"
         redirectTo CoursesAction
 
+buildCourse :: (?request :: Request) => Course -> Course
 buildCourse course = course
     |> fill @'["name", "code"]
+    |> traduzirFalhas
     |> validateField #name (validarCom (validarNaoVazio "nome"))
     |> validateField #code (validarCom (validarNaoVazio "código"))

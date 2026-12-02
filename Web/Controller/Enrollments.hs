@@ -3,7 +3,7 @@ module Web.Controller.Enrollments where
 import Web.Controller.Prelude
 import Web.View.Enrollments.Index
 import Web.View.Enrollments.New
-import Web.View.Enrollments.Edit
+import Web.View.Enrollments.Transfer
 import Web.View.Enrollments.Show
 
 instance Controller EnrollmentsController where
@@ -32,7 +32,7 @@ instance Controller EnrollmentsController where
 
     action NewEnrollmentAction = do
         let enrollment = newRecord
-        (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
+        opcoes <- opcoesDoFormulario
         render NewView { .. }
 
     action ShowEnrollmentAction { enrollmentId } = do
@@ -43,64 +43,68 @@ instance Controller EnrollmentsController where
             |> filterWhere (#enrollmentId, enrollmentId)
             |> orderBy #createdAt
             |> fetch
+        substituta <- traverse descreverLigada enrollment.replacedById
+        anterior <- query @Enrollment
+            |> filterWhere (#replacedById, Just enrollmentId)
+            |> fetchOneOrNothing
+            >>= traverse (descreverLigada . (.id))
         let matricula = matriculaDe student course enrollment grades
         render ShowView { .. }
 
-    action EditEnrollmentAction { enrollmentId } = do
-        enrollment <- fetch enrollmentId
-        (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
-        render EditView { .. }
+    action NewTransferAction { enrollmentId } = do
+        antiga <- fetch enrollmentId
+        student <- fetch antiga.studentId
+        course <- fetch antiga.courseId
+        let enrollment = newRecord @Enrollment |> set #studentId antiga.studentId
+        opcoes <- opcoesDoFormulario
+        render TransferView { .. }
 
-    action UpdateEnrollmentAction { enrollmentId } = do
-        enrollment <- fetch enrollmentId
-        enrollment
-            |> fill @'["studentId", "courseId", "semester"]
-            |> pipelineDaMatricula
-                (\enrollment -> do
-                    (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
-                    render EditView { .. })
-                (\enrollment -> do
-                    enrollment <- enrollment |> updateRecord
-                    setSuccessMessage "Matrícula atualizada"
-                    redirectTo ShowEnrollmentAction { .. })
+    action CreateTransferAction { enrollmentId } = do
+        antiga <- fetch enrollmentId
+        student <- fetch antiga.studentId
+        course <- fetch antiga.courseId
+        let nova = newRecord @Enrollment
+                |> fill @'["courseId", "semester"]
+                |> traduzirFalhas
+        comResultado (trocarMatricula configuracaoDaAplicacao enrollmentId nova)
+            (\erro -> do
+                opcoes <- opcoesDoFormulario
+                let enrollment = nova |> anexarErro erro
+                render TransferView { .. })
+            (\criada -> do
+                setSuccessMessage "Matrícula trocada. A anterior foi encerrada e continua no histórico com as notas."
+                redirectTo ShowEnrollmentAction { enrollmentId = criada.id })
 
     action CreateEnrollmentAction = do
-        newRecord @Enrollment
-            |> fill @'["studentId", "courseId", "semester"]
-            |> pipelineDaMatricula
-                (\enrollment -> do
-                    (students, courses, sugestoesDeSemestre) <- opcoesDoFormulario
-                    render NewView { .. })
-                (\enrollment -> do
-                    enrollment <- enrollment |> createRecord
-                    setSuccessMessage "Matrícula criada"
-                    redirectTo ShowEnrollmentAction { enrollmentId = enrollment.id })
+        let enrollment = newRecord @Enrollment
+                |> fill @'["studentId", "courseId", "semester"]
+                |> traduzirFalhas
+        comResultado (matricular configuracaoDaAplicacao enrollment)
+            (\erro -> do
+                opcoes <- opcoesDoFormulario
+                render NewView { enrollment = enrollment |> anexarErro erro, .. })
+            (\criada -> do
+                setSuccessMessage "Matrícula criada"
+                redirectTo ShowEnrollmentAction { enrollmentId = criada.id })
 
     action DeleteEnrollmentAction { enrollmentId } = do
         enrollment <- fetch enrollmentId
         deleteRecord enrollment
-        setSuccessMessage "Enrollment deleted"
+        setSuccessMessage "Matrícula excluída"
         redirectTo EnrollmentsAction
 
-opcoesDoFormulario :: (?modelContext :: ModelContext) => IO ([Student], [Course], [Text])
+opcoesDoFormulario :: (?modelContext :: ModelContext) => IO OpcoesDoFormulario
 opcoesDoFormulario = do
     students <- query @Student |> orderBy #name |> fetch
     courses <- query @Course |> orderBy #name |> fetch
-    sugestoes <- semestresSugeridos
-    pure (students, courses, sugestoes)
+    sugestoesDeSemestre <- semestresSugeridos
+    pure OpcoesDoFormulario { .. }
 
--- | Liga o pipeline puro em CPS ao IHP: as duas continuações são as ações de
--- rejeitar (mostrar o formulário com o erro) e aceitar (gravar).
-pipelineDaMatricula :: (?modelContext :: ModelContext, ?context :: ControllerContext) => (Enrollment -> IO r) -> (Enrollment -> IO r) -> Enrollment -> IO r
-pipelineDaMatricula rejeitar aceitar enrollment = do
-    outras <- query @Enrollment
-        |> filterWhere (#studentId, enrollment.studentId)
-        |> filterWhereNot (#id, enrollment.id)
-        |> fetch
-    let configuracao = getAppConfig @Configuracao
-    processarMatricula
-        configuracao.matriculasPorSemestre
-        [PedidoMatricula { cursoPedido = outra.courseId, semestrePedido = outra.semester } | outra <- outras]
-        PedidoMatricula { cursoPedido = enrollment.courseId, semestrePedido = enrollment.semester }
-        (\erro -> rejeitar (enrollment |> attachFailure #semester (mensagemErroMatricula erro)))
-        (\pedido -> aceitar (enrollment |> set #semester pedido.semestrePedido))
+anexarErro :: ErroAplicacao -> Enrollment -> Enrollment
+anexarErro erro = attachFailure #semester (mensagemDoErro erro)
+
+descreverLigada :: (?modelContext :: ModelContext) => Id Enrollment -> IO MatriculaLigada
+descreverLigada ligadaId = do
+    ligada <- fetch ligadaId
+    curso <- fetch ligada.courseId
+    pure MatriculaLigada { idLigada = ligada.id, rotulo = curso.code <> " · " <> curso.name <> " · " <> ligada.semester }

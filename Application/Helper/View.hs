@@ -1,6 +1,8 @@
 module Application.Helper.View
     ( classeSituacao
     , renderSituacao
+    , renderEstado
+    , formatarData
     , indicador
     , seletorDePapel
     , module Application.Domain.Types
@@ -15,6 +17,7 @@ module Application.Helper.View
     ) where
 
 import IHP.ViewPrelude
+import Data.Time.Format (defaultTimeLocale, formatTime)
 import Generated.Types
 import Application.Domain.Types
 import Application.Domain.Media
@@ -34,6 +37,17 @@ classeSituacao SemNotas = "bg-secondary"
 
 renderSituacao :: Situacao -> Html
 renderSituacao situacao = [hsx|<span class={"badge " <> classeSituacao situacao}>{descreverSituacao situacao}</span>|]
+
+renderEstado :: EnrollmentStatus -> Html
+renderEstado estado = [hsx|<span class={"badge " <> classe}>{descreverEstado estado}</span>|]
+  where
+    classe :: Text
+    classe = case estado of
+        Ativa -> "bg-primary"
+        Encerrada -> "bg-light text-dark border"
+
+formatarData :: UTCTime -> Text
+formatarData = cs . formatTime defaultTimeLocale "%d/%m/%Y"
 
 indicador :: Text -> Text -> Html
 indicador rotulo valor = [hsx|
@@ -73,3 +87,8 @@ seletorDePapel user = [hsx|
     classeDeErro = if isJust erro then " is-invalid" else ""
     opcao papel = [hsx|<option value={inputValue papel} selected={papel == user.role_}>{descreverPapel papel}</option>|]
     mensagem texto = [hsx|<div class="invalid-feedback">{texto}</div>|]
+
+instance CanSelect OpcaoMatricula where
+    type SelectValue OpcaoMatricula = Id Enrollment
+    selectValue opcao = opcao.matriculaDaOpcao.id
+    selectLabel opcao = opcao.rotuloDaOpcao

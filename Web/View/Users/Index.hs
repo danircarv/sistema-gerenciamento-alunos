@@ -25,7 +25,7 @@ renderUser (user, bloqueado) = [hsx|
         <td><span class="badge bg-secondary">{descreverPapel user.role_}</span></td>
         <td>{situacao}</td>
         <td><a href={EditUserAction user.id} class="text-muted">Editar</a></td>
-        <td><a href={DeleteUserAction user.id} class="js-delete text-muted">Excluir</a></td>
+        <td><a href={DeleteUserAction user.id} class="js-delete text-muted" data-confirm="Excluir este usuário?">Excluir</a></td>
     </tr>
 |]
   where

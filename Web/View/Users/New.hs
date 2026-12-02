@@ -21,5 +21,5 @@ renderForm user = formFor user [hsx|
     {(textField #email) { fieldLabel = "E-mail" }}
     {seletorDePapel user}
     {(passwordField #passwordHash) { fieldLabel = "Senha", helpText = "Mínimo de 8 caracteres, com letras e números." }}
-    {submitButton}
+    {submitButton { label = "Cadastrar" }}
 |]

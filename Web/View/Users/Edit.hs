@@ -21,5 +21,5 @@ renderForm user = formFor user [hsx|
     {(textField #email) { fieldLabel = "E-mail" }}
     {seletorDePapel user}
     {(passwordField #passwordHash) { fieldLabel = "Senha", helpText = "Deixe em branco para manter a senha atual. Uma senha nova também desbloqueia a conta." }}
-    {submitButton}
+    {submitButton { label = "Salvar" }}
 |]

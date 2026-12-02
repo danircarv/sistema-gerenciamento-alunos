@@ -1,6 +1,7 @@
 module Application.Domain.Types where
 
 import IHP.Prelude
+import Generated.Enums (EnrollmentStatus (..))
 
 data Aluno = Aluno
     { nomeAluno :: Text
@@ -23,6 +24,7 @@ data Matricula = Matricula
     { aluno :: Aluno
     , curso :: Curso
     , semestre :: Text
+    , estado :: EnrollmentStatus
     , avaliacoes :: [Avaliacao]
     } deriving (Eq, Show)
 

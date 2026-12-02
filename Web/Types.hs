@@ -54,8 +54,8 @@ data EnrollmentsController
     | NewEnrollmentAction
     | ShowEnrollmentAction { enrollmentId :: !(Id Enrollment) }
     | CreateEnrollmentAction
-    | EditEnrollmentAction { enrollmentId :: !(Id Enrollment) }
-    | UpdateEnrollmentAction { enrollmentId :: !(Id Enrollment) }
+    | NewTransferAction { enrollmentId :: !(Id Enrollment) }
+    | CreateTransferAction { enrollmentId :: !(Id Enrollment) }
     | DeleteEnrollmentAction { enrollmentId :: !(Id Enrollment) }
     deriving (Eq, Show, Data)
 

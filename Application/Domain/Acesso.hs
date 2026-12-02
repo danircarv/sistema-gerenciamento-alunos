@@ -1,6 +1,6 @@
 module Application.Domain.Acesso
     ( Recurso (..)
-    , Operacao (..)
+    , Acao (..)
     , podeAcessar
     , podeVerDadosSensiveis
     , mensagemDeAcessoNegado
@@ -19,12 +19,12 @@ data Recurso
     | Usuarios
     deriving (Eq, Show, Enum, Bounded)
 
-data Operacao
+data Acao
     = Ler
     | Escrever
     deriving (Eq, Show, Enum, Bounded)
 
-podeAcessar :: UserRole -> Recurso -> Operacao -> Bool
+podeAcessar :: UserRole -> Recurso -> Acao -> Bool
 podeAcessar Admin _ _ = True
 podeAcessar Professor Usuarios _ = False
 podeAcessar Professor _ Ler = True

@@ -94,7 +94,7 @@ mensagemErro = \case
     NotaForaDoIntervalo valor -> "A nota deve estar entre 0 e 10 (recebido: " <> mostrar valor <> ")"
     PesoInvalido valor -> "O peso deve ser maior que 0 e no máximo 10 (recebido: " <> mostrar valor <> ")"
     EmailInvalido _ -> "Informe um e-mail válido, por exemplo nome@email.com"
-    RaInvalido _ -> "A matrícula deve ter 7 dígitos, por exemplo 2026001"
+    RaInvalido _ -> "O RA deve ter 7 dígitos, por exemplo 2026001"
     SemestreInvalido _ -> "Use o formato AAAA.S, por exemplo 2026.2"
     CpfInvalido _ -> "CPF inválido: confira os 11 dígitos"
     SenhaFraca -> "A senha precisa de pelo menos 8 caracteres, com letras e números"

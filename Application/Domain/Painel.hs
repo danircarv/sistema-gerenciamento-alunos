@@ -4,6 +4,8 @@ module Application.Domain.Painel
     , lerFiltros
     , codigoSituacao
     , lerSituacao
+    , DesempenhoAluno (..)
+    , desempenhoDe
     , aplicarFiltros
     , Posicao (..)
     , ranking
@@ -12,13 +14,11 @@ module Application.Domain.Painel
     ) where
 
 import IHP.Prelude
-import Control.Monad (filterM, zipWithM)
-import Data.Containers.ListUtils (nubOrd)
 import Data.List (sortOn)
+import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
 import Application.Domain.Types
 import Application.Domain.Validacao (textoOpcional, validarSemestre)
-import Application.Domain.Media
 import Application.Domain.Relatorio
 import Application.Domain.Colecoes
 import Application.Domain.Configuracao
@@ -49,59 +49,79 @@ codigoSituacao SemNotas = "sem-notas"
 lerSituacao :: Text -> Maybe Situacao
 lerSituacao codigo = find ((== codigo) . codigoSituacao) [minBound .. maxBound]
 
-aplicarFiltros :: Filtros -> [Matricula] -> Reader Configuracao [Matricula]
-aplicarFiltros Filtros { filtroCurso, filtroSemestre, filtroSituacao } matriculas =
-    filterM naSituacaoPedida (filter doSemestre (filter doCurso matriculas))
+-- | Um aluno contado uma única vez, com a média das suas matrículas no filtro.
+data DesempenhoAluno = DesempenhoAluno
+    { alunoAvaliado :: Aluno
+    , matriculasNoFiltro :: [Matricula]
+    , mediaDoAluno :: Maybe Double
+    , situacaoDoAluno :: Situacao
+    } deriving (Eq, Show)
+
+desempenhoDe :: [Matricula] -> Aluno -> Reader Configuracao DesempenhoAluno
+desempenhoDe matriculas alunoAvaliado = do
+    let matriculasNoFiltro = filter (\matricula -> matricula.aluno.ra == alunoAvaliado.ra) matriculas
+        mediaDoAluno = mediaGeral matriculasNoFiltro
+    situacaoDoAluno <- classificarConfigurado mediaDoAluno
+    pure DesempenhoAluno { .. }
+
+-- | Sem filtro de curso ou semestre entram todos os alunos, inclusive os que
+-- ainda não têm matrícula. Com filtro, só os que têm matrícula ativa nele.
+aplicarFiltros :: Filtros -> [Aluno] -> [Matricula] -> Reader Configuracao [DesempenhoAluno]
+aplicarFiltros Filtros { filtroCurso, filtroSemestre, filtroSituacao } alunos matriculas = do
+    desempenhos <- mapM (desempenhoDe doFiltro) considerados
+    pure (filter naSituacaoPedida desempenhos)
   where
+    doFiltro = filter doSemestre (filter doCurso (matriculasAtivas matriculas))
     doCurso matricula = maybe True (== matricula.curso.codigoCurso) filtroCurso
     doSemestre matricula = maybe True (== matricula.semestre) filtroSemestre
-    naSituacaoPedida matricula = case filtroSituacao of
-        Nothing -> pure True
-        Just situacao -> (== situacao) <$> situacaoConfigurada matricula
+    considerados
+        | isJust filtroCurso || isJust filtroSemestre =
+            filter (\alunoAtual -> any (\matricula -> matricula.aluno.ra == alunoAtual.ra) doFiltro) alunos
+        | otherwise = alunos
+    naSituacaoPedida desempenho = maybe True (== desempenho.situacaoDoAluno) filtroSituacao
 
 data Posicao = Posicao
     { colocacao :: Int
-    , matriculaDaPosicao :: Matricula
+    , desempenhoDaPosicao :: DesempenhoAluno
     , mediaDaPosicao :: Double
-    , situacaoDaPosicao :: Situacao
     } deriving (Eq, Show)
 
--- | Só as primeiras posições são classificadas: 'take' consome a lista ordenada
+-- | Só as primeiras posições são montadas: 'take' consome a lista ordenada
 -- de forma preguiçosa e as colocações vêm da lista infinita [1 ..].
-ranking :: [Matricula] -> Reader Configuracao [Posicao]
-ranking matriculas = do
+ranking :: [DesempenhoAluno] -> Reader Configuracao [Posicao]
+ranking desempenhos = do
     limite <- asks posicoesNoRanking
-    zipWithM posicionar [1 ..] (take limite ordenadas)
+    pure (take limite (zipWith posicionar [1 ..] ordenados))
   where
-    ordenadas = sortOn (Down . snd) [(matricula, media) | matricula <- matriculas, Just media <- [mediaDaMatricula matricula]]
-    posicionar colocacao (matricula, media) = do
-        situacao <- classificarConfigurado (Just media)
-        pure Posicao { colocacao, matriculaDaPosicao = matricula, mediaDaPosicao = media, situacaoDaPosicao = situacao }
+    ordenados = sortOn (Down . snd) [(desempenho, media) | desempenho <- desempenhos, Just media <- [desempenho.mediaDoAluno]]
+    posicionar colocacao (desempenhoDaPosicao, mediaDaPosicao) = Posicao { .. }
 
 data Painel = Painel
-    { filtradas :: [Matricula]
-    , porSituacao :: PorSituacao [Matricula]
+    { desempenhos :: [DesempenhoAluno]
+    , matriculasDoPainel :: [Matricula]
+    , porSituacao :: PorSituacao [DesempenhoAluno]
     , contagem :: PorSituacao Int
     , posicoes :: [Posicao]
     , resumos :: [ResumoCurso]
     , semestres :: [Text]
-    , alunosNoFiltro :: Int
+    , mediaDosAlunos :: Maybe Double
     } deriving (Eq, Show)
 
-montarPainel :: [Curso] -> Filtros -> [Matricula] -> Reader Configuracao Painel
-montarPainel cursos filtros todas = do
-    filtradas <- aplicarFiltros filtros todas
-    situacoes <- mapM situacaoConfigurada filtradas
-    let grupos = fmap (map fst) (agruparPor snd (zip filtradas situacoes))
-    posicoes <- ranking filtradas
+montarPainel :: [Curso] -> [Aluno] -> Filtros -> [Matricula] -> Reader Configuracao Painel
+montarPainel cursos alunos filtros matriculas = do
+    desempenhos <- aplicarFiltros filtros alunos matriculas
+    posicoes <- ranking desempenhos
+    let grupos = agruparPor situacaoDoAluno desempenhos
+        matriculasDoPainel = concatMap matriculasNoFiltro desempenhos
     pure Painel
-        { filtradas
+        { desempenhos
+        , matriculasDoPainel
         , porSituacao = grupos
         , contagem = fmap length grupos
         , posicoes
-        , resumos = resumoPorCurso cursosDoFiltro filtradas
-        , semestres = semestresDistintos todas
-        , alunosNoFiltro = length (nubOrd [matricula.aluno.ra | matricula <- filtradas])
+        , resumos = resumoPorCurso cursosDoFiltro matriculasDoPainel
+        , semestres = semestresDistintos (matriculasAtivas matriculas)
+        , mediaDosAlunos = mediaDasEstatisticas (estatisticas (mapMaybe mediaDoAluno desempenhos))
         }
   where
     cursosDoFiltro = maybe cursos (\codigo -> filter ((== codigo) . codigoCurso) cursos) filtros.filtroCurso

@@ -6,19 +6,18 @@ data NewView = NewView { course :: Course }
 instance View NewView where
     html NewView { .. } = [hsx|
         {breadcrumb}
-        <h1>New Course</h1>
+        <h1>Novo curso</h1>
         {renderForm course}
     |]
         where
             breadcrumb = renderBreadcrumb
-                [ breadcrumbLink "Courses" CoursesAction
-                , breadcrumbText "New Course"
+                [ breadcrumbLink "Cursos" CoursesAction
+                , breadcrumbText "Novo curso"
                 ]
 
 renderForm :: Course -> Html
 renderForm course = formFor course [hsx|
-    {(textField #name)}
-    {(textField #code)}
-    {submitButton}
-
+    {(textField #name) { fieldLabel = "Nome", placeholder = "Programação Funcional" }}
+    {(textField #code) { fieldLabel = "Código", placeholder = "PF101" }}
+    {submitButton { label = "Cadastrar" }}
 |]

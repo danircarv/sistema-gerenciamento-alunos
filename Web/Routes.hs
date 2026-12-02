@@ -47,8 +47,8 @@ GET /Enrollments EnrollmentsAction
 GET /NewEnrollment NewEnrollmentAction
 POST /CreateEnrollment CreateEnrollmentAction
 GET /ShowEnrollment?enrollmentId ShowEnrollmentAction
-GET /EditEnrollment?enrollmentId EditEnrollmentAction
-POST /UpdateEnrollment?enrollmentId UpdateEnrollmentAction
+GET /NewTransfer?enrollmentId NewTransferAction
+POST /CreateTransfer?enrollmentId CreateTransferAction
 DELETE /DeleteEnrollment?enrollmentId DeleteEnrollmentAction
 |]
 

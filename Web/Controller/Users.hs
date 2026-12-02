@@ -65,8 +65,10 @@ instance Controller UsersController where
         setSuccessMessage "Usuário excluído"
         redirectTo UsersAction
 
+buildUser :: (?request :: Request) => User -> User
 buildUser user = user
     |> fill @'["name", "email", "role_"]
+    |> traduzirFalhas
     |> validateField #name (validarCom (validarNaoVazio "nome"))
     |> validateField #email (validarCom validarEmail)
 
@@ -76,6 +78,7 @@ comNovaSenha senha user = user
     |> set #passwordHash senha
     |> validateField #passwordHash (validarCom validarSenha)
 
+manterProprioAcesso :: (?context :: ControllerContext, ?request :: Request) => User -> User
 manterProprioAcesso user
     | user.id == currentUserId && user.role_ /= Admin =
         user |> attachFailure #role_ "Você não pode remover o próprio acesso de administrador"

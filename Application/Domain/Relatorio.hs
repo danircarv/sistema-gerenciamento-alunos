@@ -1,5 +1,7 @@
 module Application.Domain.Relatorio
     ( todasAsAvaliacoes
+    , matriculasAtivas
+    , descreverEstado
     , mediasDasMatriculas
     , mediasComNota
     , matriculasNaSituacao
@@ -19,6 +21,7 @@ module Application.Domain.Relatorio
     ) where
 
 import IHP.Prelude
+import Generated.Enums (EnrollmentStatus (..))
 import Data.List (foldl')
 import Data.Maybe (catMaybes)
 import qualified Data.Text as Text
@@ -27,6 +30,13 @@ import Application.Domain.Media
 
 todasAsAvaliacoes :: [Matricula] -> [Avaliacao]
 todasAsAvaliacoes = concatMap avaliacoes
+
+matriculasAtivas :: [Matricula] -> [Matricula]
+matriculasAtivas = filter ((== Ativa) . estado)
+
+descreverEstado :: EnrollmentStatus -> Text
+descreverEstado Ativa = "Ativa"
+descreverEstado Encerrada = "Encerrada"
 
 mediasDasMatriculas :: [Matricula] -> [Maybe Double]
 mediasDasMatriculas = map mediaDaMatricula

@@ -26,7 +26,9 @@ instance Controller StudentsController where
         matriculas <- matriculasDoAluno student.registrationNumber <$> carregarMatriculas
         let papel = currentUser.role_
             mostrarCpf = if podeVerDadosSensiveis papel then formatarCpf else mascararCpf
-            cpfExibido = mostrarCpf <$> (student.cpf >>= decifrar chaveDaAplicacao)
+            cpfExibido = case student.cpf of
+                Nothing -> "não informado"
+                Just cifrado -> maybe "ilegível (a chave de criptografia mudou)" mostrarCpf (decifrar chaveDaAplicacao cifrado)
             cpfNoBanco = if podeVerDadosSensiveis papel then student.cpf else Nothing
         render ShowView { .. }
 
@@ -42,24 +44,27 @@ instance Controller StudentsController where
             |> validateStudentIsUnique
             >>= ifValid \case
                 Left student -> render EditView { .. }
-                Right student -> do
-                    student <- cifrarCpf student
-                    student <- student |> updateRecord
-                    setSuccessMessage "Aluno atualizado"
-                    redirectTo ShowStudentAction { .. }
+                Right student -> comResultado (salvarAluno updateRecord student)
+                    (\erro -> do
+                        setErrorMessage (mensagemDoErro erro)
+                        render EditView { .. })
+                    (\student -> do
+                        setSuccessMessage "Aluno atualizado"
+                        redirectTo ShowStudentAction { studentId = student.id })
 
     action CreateStudentAction = do
-        let student = newRecord @Student
-        student
+        newRecord @Student
             |> buildStudent
             |> validateStudentIsUnique
             >>= ifValid \case
                 Left student -> render NewView { .. }
-                Right student -> do
-                    student <- cifrarCpf student
-                    student <- student |> createRecord
-                    setSuccessMessage "Aluno cadastrado"
-                    redirectTo StudentsAction
+                Right student -> comResultado (salvarAluno createRecord student)
+                    (\erro -> do
+                        setErrorMessage (mensagemDoErro erro)
+                        render NewView { .. })
+                    (\_ -> do
+                        setSuccessMessage "Aluno cadastrado"
+                        redirectTo StudentsAction)
 
     action DeleteStudentAction { studentId } = do
         student <- fetch studentId
@@ -67,23 +72,24 @@ instance Controller StudentsController where
         setSuccessMessage "Aluno excluído"
         redirectTo StudentsAction
 
+buildStudent :: (?request :: Request) => Student -> Student
 buildStudent student = student
     |> fill @'["name", "email", "registrationNumber", "cpf"]
+    |> traduzirFalhas
     |> modify #cpf textoOpcional
     |> validateField #name (validarCom (validarNaoVazio "nome"))
     |> validateField #email (validarCom validarEmail)
     |> validateField #registrationNumber (validarCom validarRa)
     |> validateField #cpf (validarCom (traverse validarCpf))
 
+validateStudentIsUnique :: (?modelContext :: ModelContext) => Student -> IO Student
 validateStudentIsUnique student = student
     |> validarUnico #email "Este e-mail já está cadastrado"
-    >>= validarUnico #registrationNumber "Esta matrícula já está cadastrada"
+    >>= validarUnico #registrationNumber "Este RA já está cadastrado"
 
-chaveDaAplicacao :: (?context :: ControllerContext) => ChaveDeCriptografia
-chaveDaAplicacao = getAppConfig @ChaveDeCriptografia
-
-cifrarCpf :: (?context :: ControllerContext) => Student -> IO Student
-cifrarCpf student = do
+-- | Cifra o CPF e grava. Se a cifra ou o banco falharem, nada é gravado e o erro volta em 'Left'.
+salvarAluno :: (?context :: ControllerContext, ?modelContext :: ModelContext) => (Student -> IO Student) -> Student -> Operacao Student
+salvarAluno persistir student = do
     let cpfLimpo = student.cpf >>= either (const Nothing) Just . validarCpf
     cpfCifrado <- traverse (cifrarCampo chaveDaAplicacao) cpfLimpo
-    pure (student |> set #cpf cpfCifrado)
+    noBanco (persistir (student |> set #cpf cpfCifrado))

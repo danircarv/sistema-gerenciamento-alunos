@@ -1,34 +1,26 @@
 module Web.View.Enrollments.New where
 import Web.View.Prelude
+import Web.View.Enrollments.Form
 
-data NewView = NewView
-    { enrollment :: Enrollment
-    , students :: [Student]
-    , courses :: [Course]
-    , sugestoesDeSemestre :: [Text]
-    }
+data NewView = NewView { enrollment :: Enrollment, opcoes :: OpcoesDoFormulario }
 
 instance View NewView where
     html NewView { .. } = [hsx|
         {breadcrumb}
-        <h1>New Enrollment</h1>
-        {renderForm enrollment students courses sugestoesDeSemestre}
+        <h1>Nova matrícula</h1>
+        {renderForm enrollment opcoes}
     |]
         where
             breadcrumb = renderBreadcrumb
-                [ breadcrumbLink "Enrollments" EnrollmentsAction
-                , breadcrumbText "New Enrollment"
+                [ breadcrumbLink "Matrículas" EnrollmentsAction
+                , breadcrumbText "Nova matrícula"
                 ]
 
-renderForm :: Enrollment -> [Student] -> [Course] -> [Text] -> Html
-renderForm enrollment students courses sugestoesDeSemestre = formFor enrollment [hsx|
-    {(selectField #studentId students) { fieldLabel = "Student" }}
-    {(selectField #courseId courses) { fieldLabel = "Course" }}
-    {(textField #semester) { placeholder = "2026.2", helpText = "Próximos semestres: " <> intercalate ", " sugestoesDeSemestre, additionalAttributes = [("list", "semestres-sugeridos")] }}
-    <datalist id="semestres-sugeridos">{forEach sugestoesDeSemestre renderSugestao}</datalist>
-    {submitButton}
-
+renderForm :: Enrollment -> OpcoesDoFormulario -> Html
+renderForm enrollment OpcoesDoFormulario { .. } = formFor enrollment [hsx|
+    {(selectField #studentId students) { fieldLabel = "Aluno", placeholder = "Selecione" }}
+    {(selectField #courseId courses) { fieldLabel = "Curso", placeholder = "Selecione" }}
+    {(textField #semester) { fieldLabel = "Semestre", placeholder = "2026.2", helpText = ajudaDoSemestre sugestoesDeSemestre, additionalAttributes = [("list", "semestres-sugeridos")] }}
+    {renderSugestoes sugestoesDeSemestre}
+    {submitButton { label = "Matricular" }}
 |]
-
-renderSugestao :: Text -> Html
-renderSugestao semestre = [hsx|<option value={semestre}></option>|]

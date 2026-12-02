@@ -1,4 +1,5 @@
 CREATE TYPE user_role AS ENUM ('admin', 'professor');
+CREATE TYPE enrollment_status AS ENUM ('ativa', 'encerrada');
 CREATE TABLE users (
     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -28,6 +29,9 @@ CREATE TABLE enrollments (
     course_id UUID NOT NULL,
     semester TEXT NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
+    status enrollment_status DEFAULT 'ativa' NOT NULL,
+    closed_at TIMESTAMP WITH TIME ZONE DEFAULT NULL,
+    replaced_by_id UUID DEFAULT NULL,
     UNIQUE(student_id, course_id, semester)
 );
 CREATE TABLE grades (
@@ -41,6 +45,7 @@ CREATE TABLE grades (
 CREATE INDEX enrollments_student_id_index ON enrollments (student_id);
 CREATE INDEX enrollments_course_id_index ON enrollments (course_id);
 CREATE INDEX grades_enrollment_id_index ON grades (enrollment_id);
+CREATE INDEX enrollments_replaced_by_id_index ON enrollments (replaced_by_id);
 ALTER TABLE enrollments ADD CONSTRAINT enrollments_ref_student_id FOREIGN KEY (student_id) REFERENCES students (id) ON DELETE CASCADE;
 ALTER TABLE enrollments ADD CONSTRAINT enrollments_ref_course_id FOREIGN KEY (course_id) REFERENCES courses (id) ON DELETE CASCADE;
 ALTER TABLE grades ADD CONSTRAINT grades_ref_enrollment_id FOREIGN KEY (enrollment_id) REFERENCES enrollments (id) ON DELETE CASCADE;
@@ -53,3 +58,5 @@ ALTER TABLE enrollments ADD CONSTRAINT enrollments_semester_format CHECK (regexp
 ALTER TABLE grades ADD CONSTRAINT grades_description_not_blank CHECK (btrim(description) <> '');
 ALTER TABLE grades ADD CONSTRAINT grades_value_range CHECK ((value >= 0) AND (value <= 10));
 ALTER TABLE grades ADD CONSTRAINT grades_weight_range CHECK ((weight > 0) AND (weight <= 10));
+ALTER TABLE enrollments ADD CONSTRAINT enrollments_ref_replaced_by_id FOREIGN KEY (replaced_by_id) REFERENCES enrollments (id) ON DELETE SET NULL;
+ALTER TABLE enrollments ADD CONSTRAINT enrollments_closed_when_encerrada CHECK (((status = 'ativa') AND (closed_at IS NULL)) OR ((status = 'encerrada') AND (closed_at IS NOT NULL)));

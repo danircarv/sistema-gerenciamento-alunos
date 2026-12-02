@@ -5,6 +5,8 @@ module Application.Domain.Conversao
     , avaliacoesDaMatricula
     , matriculaDe
     , montarMatriculas
+    , OpcaoMatricula (..)
+    , opcoesDeMatricula
     ) where
 
 import IHP.Prelude
@@ -41,6 +43,7 @@ matriculaDe student course enrollment grades = Matricula
     { aluno = alunoDeStudent student
     , curso = cursoDeCourse course
     , semestre = enrollment.semester
+    , estado = enrollment.status
     , avaliacoes = avaliacoesDaMatricula grades enrollment.id
     }
 
@@ -52,3 +55,14 @@ montarMatriculas students courses enrollments grades = concatMap montar enrollme
         | student <- filter (\student -> student.id == enrollment.studentId) students
         , course <- filter (\course -> course.id == enrollment.courseId) courses
         ]
+
+-- | Uma matrícula como opção de formulário: "Aluno · Curso · Semestre".
+data OpcaoMatricula = OpcaoMatricula { matriculaDaOpcao :: Enrollment, rotuloDaOpcao :: Text }
+
+opcoesDeMatricula :: [Student] -> [Course] -> [Enrollment] -> [OpcaoMatricula]
+opcoesDeMatricula students courses enrollments =
+    [ OpcaoMatricula { matriculaDaOpcao = enrollment, rotuloDaOpcao = student.name <> " · " <> course.code <> " · " <> enrollment.semester }
+    | enrollment <- enrollments
+    , student <- students, student.id == enrollment.studentId
+    , course <- courses, course.id == enrollment.courseId
+    ]
