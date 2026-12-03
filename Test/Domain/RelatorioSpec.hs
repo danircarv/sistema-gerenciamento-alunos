@@ -2,6 +2,7 @@ module Test.Domain.RelatorioSpec where
 
 import Test.Hspec
 import IHP.Prelude
+import Generated.Enums (EnrollmentStatus (..))
 import Application.Domain.Types
 import Application.Domain.Relatorio
 
@@ -17,7 +18,7 @@ bd = Curso { codigoCurso = "BD201", nomeCurso = "Banco de Dados" }
 
 matricula :: Aluno -> Curso -> [Avaliacao] -> Matricula
 matricula alunoDaMatricula cursoDaMatricula avaliacoes =
-    Matricula { aluno = alunoDaMatricula, curso = cursoDaMatricula, semestre = "2026.2", avaliacoes }
+    Matricula { aluno = alunoDaMatricula, curso = cursoDaMatricula, semestre = "2026.2", estado = Ativa, avaliacoes }
 
 ana, bruno, carla :: Aluno
 ana = novoAluno "Ana" "2026001"

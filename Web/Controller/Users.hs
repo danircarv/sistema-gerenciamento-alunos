@@ -32,9 +32,13 @@ instance Controller UsersController where
                 Left user -> render NewView { user = user |> set #passwordHash "" }
                 Right user -> do
                     hash <- hashPassword user.passwordHash
-                    user |> set #passwordHash hash |> createRecord
-                    setSuccessMessage "Usuário criado"
-                    redirectTo UsersAction
+                    comResultado (salvar createRecord (user |> set #passwordHash hash))
+                        (\erro -> do
+                            avisarErro erro
+                            render NewView { user = user |> set #passwordHash "" })
+                        (\_ -> do
+                            setSuccessMessage "Usuário criado"
+                            redirectTo UsersAction)
 
     action EditUserAction { userId } = do
         user <- fetch userId
@@ -51,18 +55,19 @@ instance Controller UsersController where
             >>= ifValid \case
                 Left user -> render EditView { user = user |> set #passwordHash "" }
                 Right user -> do
-                    user <- trocarSenha novaSenha user
-                    user |> updateRecord
-                    setSuccessMessage "Usuário atualizado"
-                    redirectTo UsersAction
+                    comSenha <- trocarSenha novaSenha user
+                    comResultado (salvar updateRecord comSenha)
+                        (\erro -> do
+                            avisarErro erro
+                            render EditView { user = user |> set #passwordHash "" })
+                        (\_ -> do
+                            setSuccessMessage "Usuário atualizado"
+                            redirectTo UsersAction)
 
     action DeleteUserAction { userId } = do
-        when (userId == currentUserId) do
-            setErrorMessage "Você não pode excluir o próprio usuário."
-            earlyReturn (redirectTo UsersAction)
-        user <- fetch userId
-        deleteRecord user
-        setSuccessMessage "Usuário excluído"
+        comResultado (excluirUsuario currentUserId userId)
+            avisarErro
+            (\() -> setSuccessMessage "Usuário excluído")
         redirectTo UsersAction
 
 buildUser :: (?request :: Request) => User -> User

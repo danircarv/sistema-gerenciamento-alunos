@@ -45,6 +45,9 @@
                         hlint
                         hspec
                         ihp-hspec
+                        # Gerador de carga do teste de stress (Stress/Carga.hs)
+                        http-client
+                        async
                     ];
 
                     # Hoogle documentation server (enabled by default on port 8002)
@@ -75,6 +78,9 @@
                 devenv.shells.default = {
                     # Telemetria do IHP desativada: o servidor de telemetria retorna 500 e derruba o RunDevServer
                     env.IHP_TELEMETRY_DISABLED = "1";
+
+                    # Ferramentas do teste de stress (Stress/rodar.sh)
+                    packages = [ pkgs.wrk pkgs.curl ];
 
                     # O PostgreSQL se recusa a rodar como root; avisa antes de o `devenv up` falhar.
                     enterShell = ''

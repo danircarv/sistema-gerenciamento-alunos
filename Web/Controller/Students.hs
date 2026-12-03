@@ -46,7 +46,7 @@ instance Controller StudentsController where
                 Left student -> render EditView { .. }
                 Right student -> comResultado (salvarAluno updateRecord student)
                     (\erro -> do
-                        setErrorMessage (mensagemDoErro erro)
+                        avisarErro erro
                         render EditView { .. })
                     (\student -> do
                         setSuccessMessage "Aluno atualizado"
@@ -60,16 +60,16 @@ instance Controller StudentsController where
                 Left student -> render NewView { .. }
                 Right student -> comResultado (salvarAluno createRecord student)
                     (\erro -> do
-                        setErrorMessage (mensagemDoErro erro)
+                        avisarErro erro
                         render NewView { .. })
                     (\_ -> do
                         setSuccessMessage "Aluno cadastrado"
                         redirectTo StudentsAction)
 
     action DeleteStudentAction { studentId } = do
-        student <- fetch studentId
-        deleteRecord student
-        setSuccessMessage "Aluno excluído"
+        comResultado (excluirAluno studentId)
+            avisarErro
+            (\() -> setSuccessMessage "Aluno excluído")
         redirectTo StudentsAction
 
 buildStudent :: (?request :: Request) => Student -> Student
@@ -92,4 +92,4 @@ salvarAluno :: (?context :: ControllerContext, ?modelContext :: ModelContext) =>
 salvarAluno persistir student = do
     let cpfLimpo = student.cpf >>= either (const Nothing) Just . validarCpf
     cpfCifrado <- traverse (cifrarCampo chaveDaAplicacao) cpfLimpo
-    noBanco (persistir (student |> set #cpf cpfCifrado))
+    salvar persistir (student |> set #cpf cpfCifrado)

@@ -20,6 +20,9 @@ data SessionsController
 
 data StaticController = WelcomeAction deriving (Eq, Show, Data)
 
+-- | Verificação de saúde, sem login: usada por monitoramento e pelo teste de stress.
+data SaudeController = SaudeAction deriving (Eq, Show, Data)
+
 data UsersController
     = UsersAction
     | NewUserAction

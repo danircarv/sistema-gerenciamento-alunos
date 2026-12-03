@@ -42,7 +42,9 @@ instance Controller GradesController where
             |> ifValid \case
                 Left grade -> render EditView { .. }
                 Right grade -> comResultado (naMatriculaAtiva grade.enrollmentId (updateRecord grade))
-                    (\erro -> render EditView { grade = grade |> attachFailure #enrollmentId (mensagemDoErro erro), .. })
+                    (\erro -> do
+                        registrarSeInterno erro
+                        render EditView { grade = grade |> attachFailure #enrollmentId (mensagemDoErro erro), .. })
                     (\grade -> do
                         setSuccessMessage "Nota atualizada"
                         redirectTo ShowEnrollmentAction { enrollmentId = grade.enrollmentId })
@@ -54,7 +56,9 @@ instance Controller GradesController where
             |> ifValid \case
                 Left grade -> render NewView { .. }
                 Right grade -> comResultado (naMatriculaAtiva grade.enrollmentId (createRecord grade))
-                    (\erro -> render NewView { grade = grade |> attachFailure #enrollmentId (mensagemDoErro erro), .. })
+                    (\erro -> do
+                        registrarSeInterno erro
+                        render NewView { grade = grade |> attachFailure #enrollmentId (mensagemDoErro erro), .. })
                     (\grade -> do
                         setSuccessMessage "Nota lançada"
                         redirectTo ShowEnrollmentAction { enrollmentId = grade.enrollmentId })
@@ -62,7 +66,7 @@ instance Controller GradesController where
     action DeleteGradeAction { gradeId } = do
         grade <- fetch gradeId
         comResultado (naMatriculaAtiva grade.enrollmentId (deleteRecord grade))
-            (\erro -> setErrorMessage (mensagemDoErro erro))
+            avisarErro
             (\() -> setSuccessMessage "Nota excluída")
         redirectTo ShowEnrollmentAction { enrollmentId = grade.enrollmentId }
 

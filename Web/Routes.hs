@@ -7,6 +7,10 @@ import Web.Types
 GET /    WelcomeAction
 |]
 
+[routes|SaudeController
+GET /Saude SaudeAction
+|]
+
 [routes|SessionsController
 GET /NewSession NewSessionAction
 POST /CreateSession CreateSessionAction

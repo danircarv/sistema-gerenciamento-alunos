@@ -1,0 +1,14 @@
+# Configuração do hlint (rode `hlint .` dentro do devenv shell).
+# Os avisos ignorados abaixo vão contra o propósito do código, não são descuido.
+
+# calculadoraComPesos devolve uma closure de propósito: é o exemplo de currying do projeto.
+- ignore: {name: "Redundant lambda", within: Application.Domain.Media}
+
+# O teste existe justamente para verificar as leis do Functor.
+- ignore: {name: "Functor law", within: Test.Domain.ColecoesSpec}
+
+# As views seguem a convenção dos geradores do IHP (data XView = XView { ... }),
+# que facilita acrescentar campos depois.
+- ignore: {name: "Use newtype instead of data"}
+
+- arguments: [-XBlockArguments, -XLambdaCase, -XOverloadedRecordDot, -XImplicitParams, -XTypeApplications, -XOverloadedLabels, -XDataKinds, -XQuasiQuotes, -XMultiWayIf]

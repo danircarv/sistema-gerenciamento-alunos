@@ -68,6 +68,7 @@ instance Controller EnrollmentsController where
                 |> traduzirFalhas
         comResultado (trocarMatricula configuracaoDaAplicacao enrollmentId nova)
             (\erro -> do
+                registrarSeInterno erro
                 opcoes <- opcoesDoFormulario
                 let enrollment = nova |> anexarErro erro
                 render TransferView { .. })
@@ -81,6 +82,7 @@ instance Controller EnrollmentsController where
                 |> traduzirFalhas
         comResultado (matricular configuracaoDaAplicacao enrollment)
             (\erro -> do
+                registrarSeInterno erro
                 opcoes <- opcoesDoFormulario
                 render NewView { enrollment = enrollment |> anexarErro erro, .. })
             (\criada -> do
@@ -88,10 +90,13 @@ instance Controller EnrollmentsController where
                 redirectTo ShowEnrollmentAction { enrollmentId = criada.id })
 
     action DeleteEnrollmentAction { enrollmentId } = do
-        enrollment <- fetch enrollmentId
-        deleteRecord enrollment
-        setSuccessMessage "Matrícula excluída"
-        redirectTo EnrollmentsAction
+        comResultado (excluirMatricula enrollmentId)
+            (\erro -> do
+                avisarErro erro
+                redirectTo ShowEnrollmentAction { enrollmentId })
+            (\() -> do
+                setSuccessMessage "Matrícula excluída"
+                redirectTo EnrollmentsAction)
 
 opcoesDoFormulario :: (?modelContext :: ModelContext) => IO OpcoesDoFormulario
 opcoesDoFormulario = do

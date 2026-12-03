@@ -39,10 +39,13 @@ instance Controller CoursesController where
             |> validarUnico #code "Este código já está cadastrado"
             >>= ifValid \case
                 Left course -> render EditView { .. }
-                Right course -> do
-                    course <- course |> updateRecord
-                    setSuccessMessage "Curso atualizado"
-                    redirectTo ShowCourseAction { .. }
+                Right course -> comResultado (salvar updateRecord course)
+                    (\erro -> do
+                        avisarErro erro
+                        render EditView { .. })
+                    (\_ -> do
+                        setSuccessMessage "Curso atualizado"
+                        redirectTo ShowCourseAction { .. })
 
     action CreateCourseAction = do
         let course = newRecord @Course
@@ -51,15 +54,18 @@ instance Controller CoursesController where
             |> validarUnico #code "Este código já está cadastrado"
             >>= ifValid \case
                 Left course -> render NewView { .. }
-                Right course -> do
-                    course <- course |> createRecord
-                    setSuccessMessage "Curso cadastrado"
-                    redirectTo CoursesAction
+                Right course -> comResultado (salvar createRecord course)
+                    (\erro -> do
+                        avisarErro erro
+                        render NewView { .. })
+                    (\_ -> do
+                        setSuccessMessage "Curso cadastrado"
+                        redirectTo CoursesAction)
 
     action DeleteCourseAction { courseId } = do
-        course <- fetch courseId
-        deleteRecord course
-        setSuccessMessage "Curso excluído"
+        comResultado (excluirCurso courseId)
+            avisarErro
+            (\() -> setSuccessMessage "Curso excluído")
         redirectTo CoursesAction
 
 buildCourse :: (?request :: Request) => Course -> Course

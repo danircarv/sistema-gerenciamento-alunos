@@ -1,5 +1,7 @@
 module Application.Domain.Erros
     ( ErroAplicacao (..)
+    , Gravidade (..)
+    , gravidadeDoErro
     , mensagemDoErro
     , erroDoBanco
     , restricaoViolada
@@ -12,22 +14,38 @@ import qualified Data.Text as Text
 import Application.Domain.Types
 import Application.Domain.Validacao (mensagemErro)
 import Application.Domain.PipelineMatricula (ErroMatricula, mensagemErroMatricula)
+import Application.Domain.Exclusao (ErroExclusao, mensagemErroExclusao)
 
 -- | Todo erro que uma operação da aplicação pode devolver. Os controllers
 -- recebem um destes em 'Left' e decidem como mostrar, sem página de erro 500.
 data ErroAplicacao
     = ErroDeValidacao ErroValidacao
     | ErroDeMatricula ErroMatricula
+    | ErroDeExclusao ErroExclusao
     | NaoEncontrado Text
     | RestricaoDoBanco Text
     | FalhaNoBanco Text
     | FalhaDeCriptografia
     deriving (Eq, Show)
 
+-- | Separa o que o usuário pode corrigir do que é defeito ou indisponibilidade.
+-- Só as falhas internas são registradas no log: as outras são uso normal.
+data Gravidade
+    = ErroDoUsuario
+    | FalhaInterna
+    deriving (Eq, Show)
+
+gravidadeDoErro :: ErroAplicacao -> Gravidade
+gravidadeDoErro = \case
+    FalhaNoBanco _ -> FalhaInterna
+    FalhaDeCriptografia -> FalhaInterna
+    _ -> ErroDoUsuario
+
 mensagemDoErro :: ErroAplicacao -> Text
 mensagemDoErro = \case
     ErroDeValidacao erro -> mensagemErro erro
     ErroDeMatricula erro -> mensagemErroMatricula erro
+    ErroDeExclusao erro -> mensagemErroExclusao erro
     NaoEncontrado oQue -> "Não encontrado: " <> oQue
     RestricaoDoBanco restricao -> mensagemDaRestricao restricao
     FalhaNoBanco _ -> "Não foi possível salvar agora. Tente de novo em instantes."

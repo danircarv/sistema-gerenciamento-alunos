@@ -34,6 +34,26 @@ Criados por `Application/Fixtures.sql`. São só para desenvolvimento local; nã
 | Administrador | `admin@escola.com` | `admin123` | Tudo |
 | Professor | `professor@escola.com` | `professor123` | Consultar tudo e lançar/editar notas |
 
+## Documentação
+
+| Documento | Conteúdo |
+|---|---|
+| [docs/ARQUITETURA.md](docs/ARQUITETURA.md) | Camadas, módulos, tratamento de erros, segurança |
+| [docs/adr/](docs/adr/README.md) | Decisões de arquitetura, uma por arquivo |
+| [docs/TESTES.md](docs/TESTES.md) | Testes unitários e de integração |
+| [docs/TESTE-DE-STRESS.md](docs/TESTE-DE-STRESS.md) | Como rodar e ler o teste de stress |
+| [docs/SPRINT-5.md](docs/SPRINT-5.md) | Onde está cada requisito da Sprint 5 |
+
+## Testes
+
+```bash
+nix flake check --impure     # testes unitários, de integração e build (o mesmo do CI)
+./Stress/rodar.sh            # teste de stress, com o app no ar (devenv up)
+```
+
+Verificação de saúde, sem login: `curl http://localhost:8000/Saude` responde `{"status":"ok"}`
+(ou 503 se o banco estiver fora do ar).
+
 ## GitHub Actions Workflow
 
 This project includes a GitHub Actions workflow that builds the project and runs its test suite via `nix flake check`. The workflow is defined in [`.github/workflows/nix-flake-check.yml`](.github/workflows/nix-flake-check.yml).

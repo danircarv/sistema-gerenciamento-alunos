@@ -6,6 +6,8 @@ module Web.Controller.Prelude
 , exigirAcesso
 , chaveDaAplicacao
 , configuracaoDaAplicacao
+, avisarErro
+, registrarSeInterno
 )
 where
 
@@ -14,6 +16,7 @@ import Application.Helper.Controller
 import IHP.ControllerPrelude
 import Generated.Types
 import Web.Routes
+import qualified System.IO as IO
 
 exigirAcesso :: (?context :: ControllerContext, ?request :: Request) => Recurso -> Acao -> IO ()
 exigirAcesso recurso acao = do
@@ -28,3 +31,17 @@ chaveDaAplicacao = getAppConfig @ChaveDeCriptografia
 
 configuracaoDaAplicacao :: (?context :: ControllerContext) => Configuracao
 configuracaoDaAplicacao = getAppConfig @Configuracao
+
+-- | Mostra a mensagem do erro no topo da próxima página e registra as falhas internas.
+avisarErro :: (?context :: ControllerContext) => ErroAplicacao -> IO ()
+avisarErro erro = do
+    registrarSeInterno erro
+    setErrorMessage (mensagemDoErro erro)
+
+-- | Erros do usuário (validação, regra de negócio) são uso normal e não vão para o log.
+-- Falhas internas (banco fora do ar, cifra) vão para o stderr com o detalhe técnico,
+-- que nunca aparece para o usuário.
+registrarSeInterno :: ErroAplicacao -> IO ()
+registrarSeInterno erro =
+    when (gravidadeDoErro erro == FalhaInterna) do
+        IO.hPutStrLn IO.stderr (cs ("[falha interna] " <> tshow erro))
