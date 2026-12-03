@@ -1,0 +1,153 @@
+\documentclass[11pt]{article}
+\newcommand{\titulocurto}{Sistema de Gerenciamento de Alunos · roteiro da apresentação oral}
+\input{estilo}
+
+\newcommand{\bloco}[2]{\needspace{6\baselineskip}\subsection*{#1\hfill{\normalsize\mdseries\textcolor{cinza}{#2}}}}
+\newcommand{\fala}[1]{\par\noindent\begin{minipage}{\linewidth}\setlength{\parindent}{0pt}\itshape #1\end{minipage}\par\medskip}
+\newcommand{\tela}[1]{\par\noindent{\small\textsc{tela}\enspace #1}\par\smallskip}
+
+\begin{document}
+
+\thispagestyle{plain}
+\begin{flushleft}
+\vspace*{6mm}
+{\fontsize{26}{30}\selectfont\bfseries Roteiro da apresentação oral\par}
+\vspace{3mm}
+{\Large\itshape Sistema de Gerenciamento de Alunos, Sprints 0 a 5\par}
+\vspace{6mm}
+\end{flushleft}
+
+Cerca de 25 minutos de fala e demonstração, mais perguntas. Cada bloco traz o tempo, o que dizer (em itálico, para falar com as próprias palavras), o que mostrar na tela e o código que vale abrir se a banca pedir. A análise completa, com todos os detalhes, está no outro documento.
+
+\section*{Antes de começar}
+\begin{itemize}
+\item No Ubuntu (WSL): \cod{cd \textasciitilde/sistema-gerenciamento-alunos \&\& devenv up}. Esperar o painel abrir em \cod{http://localhost:8000}.
+\item Duas abas do navegador: uma logada como administrador, outra (janela anônima) como professor. Os logins estão no \arq{README.md}.
+\item Editor aberto em \arq{Application/Domain/}, com \arq{Media.hs}, \arq{PipelineMatricula.hs}, \arq{Painel.hs} e \arq{Operacoes.hs} em abas.
+\item Um terminal pronto para \cod{nix flake check -{}-impure} (ou o resultado do último run já na tela, porque leva alguns minutos).
+\item Ter à mão uma matrícula ativa com notas para a troca e um CPF válido de teste (por exemplo 529.982.247-25).
+\end{itemize}
+
+\section*{1. Abertura}
+\bloco{O problema e a solução}{1 min}
+\fala{Fizemos um sistema web para a escola cadastrar alunos, cursos, matrículas e notas. Ele calcula a média ponderada e a situação de cada aluno, tem dois perfis, administrador e professor, e um painel com indicadores e ranking. Toda a regra de negócio é feita com funções puras em Haskell.}
+\tela{Painel, logado como administrador.}
+
+\bloco{Tecnologias e arquitetura}{2 min}
+\fala{Haskell com o framework IHP, banco PostgreSQL e ambiente declarado com Nix. O código tem camadas: o banco com as restrições, os modelos que o IHP gera a partir dele, o domínio puro em português, uma camada pequena de operações com efeito, e os controllers e views. A regra é que o domínio nunca faz IO; isso é o que permite testar a lógica inteira em milissegundos.}
+\tela{Árvore de pastas: \arq{Application/Domain/}, \arq{Web/Controller/}, \arq{Web/View/}.}
+Números para citar: 4\,578 linhas, 38 rotas, 106 testes unitários, 15 de integração, teste de estresse próprio.
+
+\section*{2. Sprint 0: setup}
+\bloco{Ambiente, esqueleto e Git}{2 min}
+\fala{O \cod{flake.nix} declara GHC, IHP, PostgreSQL e as bibliotecas, e o \cod{flake.lock} trava as versões; qualquer pessoa que clona o projeto recebe exatamente o mesmo ambiente. Um comando, \cod{devenv up}, sobe banco e servidor. O esqueleto foi criado com o gerador do IHP. No Git usamos Conventional Commits, e cada mudança de banco é uma migration com o timestamp no nome. O GitHub Actions roda todos os testes a cada push.}
+\tela{\arq{flake.nix}; \cod{git log --oneline}; \arq{Application/Migration/}.}
+
+\section*{3. Sprint 1: fundamentos e modelagem}
+\bloco{Modelos com tipos algébricos}{1,5 min}
+\fala{Os modelos existem em duas camadas. O IHP gera um record para cada tabela. No domínio escrevemos tipos próprios: records, que são tipos produto, como Matrícula, e tipos soma, como Situação, que é exatamente uma entre Aprovado, Recuperação, Reprovado e Sem notas.}
+\tela{\arq{Application/Domain/Types.hs}.}
+
+\bloco{Funções puras: o IMC adaptado}{1,5 min}
+\fala{O IMC combina duas medidas num índice e classifica em faixas. Aqui as notas e os pesos viram a média ponderada, soma de nota vezes peso dividida pela soma dos pesos, e a média é classificada: a partir de 7 aprovado, a partir de 5 recuperação. Uma lista vazia dá Nothing em vez de dividir por zero. As validações devolvem Either: Left com o motivo, Right com o valor limpo.}
+\tela{\arq{Media.hs}: \cod{termosDaMedia} e \cod{classificarCom}; \arq{Validacao.hs}: \cod{validarAvaliacao}.}
+
+\bloco{Closures, currying, comprehensions, pattern matching}{2 min}
+\fala{A calculadora de média com pesos fixos é uma closure: \cod{calculadoraComPesos [3, 3, 4]} devolve uma função que lembra os pesos. Currying: \cod{classificar} é \cod{classificarCom} com as notas de corte já aplicadas. As somas da média são list comprehensions em que o padrão já desmonta cada avaliação. E a tabela de permissões é uma função de cinco linhas de pattern matching, lida de cima para baixo.}
+\tela{\cod{calculadoraComPesos} e \cod{mediaProvasETrabalho}; \cod{podeAcessar} em \arq{Acesso.hs}.}
+
+\bloco{Scaffold e demo do esqueleto}{0,5 min}
+\fala{O gerador \cod{new-controller} criou para cada entidade o controller com sete ações, as views e as rotas. Testamos o que saiu do gerador antes de mexer: ele aceitava nota 15 e dava erro 500 em e-mail repetido. Isso guiou as validações.}
+
+\section*{4. Sprint 2: CRUD, banco e validações}
+\bloco{Demo do CRUD}{2 min}
+\tela{Alunos: cadastrar um aluno com CPF inválido (mostra o erro); corrigir o CPF; ver o boletim; editar; voltar à lista paginada.}
+\fala{Cada operação do CRUD passa por validação pura no formulário, checagem de duplicidade no banco e, por último, as restrições do próprio PostgreSQL.}
+
+\bloco{Permissões e restrições}{1,5 min}
+\tela{Na aba do professor: tentar cadastrar um aluno. Aparece ``O perfil Professor só pode consultar alunos.''}
+\fala{A permissão é uma função pura, e cada controller a consulta antes de qualquer ação, então digitar a URL direto também é barrado. O enunciado fala em JSON Schema ou constraints: como os dados são relacionais, colocamos as regras no banco, com chave estrangeira, unicidade, CHECK e ENUM. Nota fora de 0 a 10 é recusada pelo banco mesmo se alguém gravar por fora do sistema.}
+\tela{\arq{Schema.sql}: \cod{grades\_value\_range}.}
+
+\bloco{map, filter, fold, concatMap}{1 min}
+\fala{Os relatórios são composições dessas funções. \cod{concatMap} junta as notas de todas as matrículas; \cod{foldl'} calcula quantidade, soma, maior e menor numa passada só; \cod{filter} seleciona por situação, aluno ou curso; \cod{map} calcula a média de cada matrícula.}
+\tela{\arq{Relatorio.hs}: \cod{estatisticas} e \cod{mediaGeral}.}
+
+\section*{5. Sprint 3: monads, CPS, preguiça e segurança}
+\bloco{Monads}{2 min}
+\fala{Maybe e Either aparecem nas validações e nos filtros do painel: um parâmetro vazio ou errado na URL vira Nothing, que significa sem filtro, e a página nunca quebra. O IO fica isolado: o domínio não tem IO no tipo, e o compilador garante isso. O Reader carrega a configuração, as notas de corte e o tamanho do ranking, sem passar parâmetro por todas as funções; o controller roda o painel uma vez com \cod{runReader}.}
+\tela{\arq{Painel.hs}: \cod{lerFiltros}; \arq{Configuracao.hs}: \cod{classificarConfigurado}.}
+
+\bloco{Functor e CPS}{2 min}
+\fala{PorSituação é um contêiner com um valor por situação, com Functor e Foldable que nós escrevemos. O painel agrupa os alunos e faz \cod{fmap length} para virar contagens; os testes conferem as leis do functor. O CPS está no pipeline de matrícula: cada etapa recebe uma continuação de erro e uma de sucesso e chama a certa. Como o tipo do resultado é genérico, quem chama escolhe: nos testes vira Either, no sistema vira a resposta da tela.}
+\tela{\arq{PipelineMatricula.hs}: \cod{type Etapa} e \cod{processarMatricula}.}
+
+\bloco{Avaliação preguiçosa}{0,5 min}
+\fala{Os semestres sugeridos vêm de uma lista infinita feita com \cod{iterate}; o formulário pede quatro com \cod{take} e só esses são calculados. O ranking numera com a lista infinita de 1 em diante.}
+\tela{Nova matrícula: as sugestões de semestre embaixo do campo.}
+
+\bloco{Demo de segurança}{2 min}
+\tela{Aluno com CPF, como administrador: CPF completo e o valor cifrado guardado no banco. O mesmo aluno na aba do professor: CPF mascarado. Usuários: criar com senha fraca (recusada), depois com senha válida.}
+\fala{As senhas ficam só como hash PBKDF2-SHA256 com sal, da mesma família do bcrypt, e dez tentativas erradas bloqueiam a conta. O CPF é cifrado com AES-256-GCM: sem a chave não dá para ler, e qualquer alteração no valor gravado é detectada. Cifrar é uma função pura; o único efeito, sortear o nonce, fica separado.}
+
+\section*{6. Sprint 4: views e painel}
+\bloco{HSX e dashboard}{2 min}
+\tela{Painel: filtrar por um curso e por ``Recuperação''; mostrar indicadores, ranking e contagem por situação.}
+\fala{As telas são HTML escrito em HSX e renderizado no servidor; o compilador confere o HTML. O painel conta alunos, não matrículas: cada aluno aparece uma vez, com a média das suas matrículas ativas, e o total por situação bate com o número de alunos. Componentes reativos com Miso eram opcionais e não usamos; a navegação fica fluida com o Turbolinks do IHP.}
+
+\section*{7. Sprint 5: qualidade, recuperação e estresse}
+\bloco{Erros como valores}{1,5 min}
+\fala{Toda operação que grava devolve um \cod{ExceptT ErroAplicacao IO}. Os erros do banco viram valores com mensagem em português, sem página de erro 500. A transação desfaz tudo se qualquer passo falhar: o \cod{emTransacao} converte o Left numa exceção só para o banco dar rollback e devolve o erro de novo como Left.}
+\tela{\arq{Operacoes.hs}: \cod{noBanco} e \cod{emTransacao}.}
+
+\bloco{Matrícula com histórico}{1 min}
+\tela{Matrícula ativa com notas: \emph{Trocar matrícula}; tentar o mesmo curso e semestre (recusado); trocar para outro curso. Abrir a antiga: encerrada, com data, notas preservadas e link para a nova.}
+\fala{A pedido do professor, matrícula não é editada. A antiga é encerrada e continua no histórico, e a nova é criada pelo mesmo pipeline, numa transação.}
+
+\bloco{Testes e estresse}{2,5 min}
+\fala{São 106 testes unitários e 15 de integração. Os de integração criam um banco temporário, rodam contra o PostgreSQL de verdade e apagam o banco no fim. O teste de estresse é uma ferramenta nossa em Haskell, contra o build de produção e uma base com 2 mil alunos e 32 mil notas. Ele achou um bug real: 50 pessoas trocando a mesma matrícula ao mesmo tempo geravam 18 matrículas novas. Corrigimos travando o aluno no começo da transação, e agora exatamente uma troca é aceita, com um teste de integração para garantir. Também achou o painel levando 10 segundos com um usuário; com índices por id e consultas só do necessário, caiu para 0,3 segundo, e com 10 usuários simultâneos passamos de 0,2 para 29 requisições por segundo, sem erros.}
+\tela{Tabela de resultados da seção sobre o teste de estresse, na análise completa; saída do \cod{nix flake check}.}
+
+\bloco{Documentação e código}{0,5 min}
+\fala{A arquitetura e as decisões estão documentadas na análise completa. O código tem assinaturas de tipo explícitas no domínio, nas operações e nos helpers.}
+
+\section*{8. Fechamento}
+\bloco{Encerramento}{0,5 min}
+\fala{O sistema cobre as cinco sprints: ambiente reproduzível, modelagem com tipos algébricos, CRUD com permissões e restrições, monads, CPS e segurança, painel com agregações, e uma camada de qualidade que inclui teste de estresse e correção de concorrência. O que fica como próximo passo é otimizar o painel para muitos usuários simultâneos, com somas no SQL ou cache.}
+
+\section*{Perguntas prováveis}
+
+\subsubsection*{Por que Haskell e IHP?}
+Pela disciplina, e porque o IHP entrega banco, ORM tipado, HTML conferido na compilação, autenticação e geradores num pacote só; o tempo ficou para a parte funcional.
+
+\subsubsection*{Qual a diferença entre closure e currying?}
+Currying é toda função receber um argumento por vez, o que permite aplicação parcial: \cod{classificarCom 7 5}. Closure é a função devolvida carregar o ambiente onde foi criada: a função de \cod{calculadoraComPesos [3, 3, 4]} lembra os pesos.
+
+\subsubsection*{O que é uma mônada, no projeto?}
+Uma forma de encadear passos com um contexto: em \cod{Maybe} o contexto é ``pode não existir''; em \cod{Either}, ``pode falhar com motivo''; em \cod{Reader}, ``lê uma configuração''; em \cod{IO}, ``faz efeito''. \cod{ExceptT} junta falha com efeito.
+
+\subsubsection*{Onde o IO está isolado, e como saber?}
+Em \arq{Application/Domain/} nenhuma função tem \cod{IO} no tipo; se tivesse, o compilador exigiria. Os efeitos estão nos controllers, em \arq{Operacoes.hs} e em \arq{Config.hs}.
+
+\subsubsection*{Por que CPS se já existe Either?}
+O CPS deixa quem chama decidir o tipo do resultado. O mesmo pipeline vira \cod{Either} nos testes e na operação, e texto em outro teste, sem duplicar a regra.
+
+\subsubsection*{Avaliação preguiçosa não gasta memória?}
+Pode gastar se acumular cálculos pendentes; por isso as estatísticas usam \cod{foldl'}, que é estrito. A preguiça é usada onde ajuda: listas infinitas cortadas com \cod{take}.
+
+\subsubsection*{Por que PBKDF2 e não bcrypt?}
+É o padrão do IHP, já integrado ao login e ao bloqueio; tem o mesmo papel do bcrypt, uma derivação lenta com sal.
+
+\subsubsection*{O que acontece se a chave de criptografia mudar?}
+Os CPFs gravados ficam ilegíveis, e a tela mostra ``ilegível'' em vez de quebrar. Em produção o app não sobe sem a chave.
+
+\subsubsection*{Como vocês garantem que só uma troca simultânea passa?}
+A operação atualiza a linha do aluno logo no início da transação. O PostgreSQL segura essa linha até o fim, então a próxima transação espera e, quando continua, já vê a matrícula encerrada. Há um teste de integração com 20 trocas simultâneas.
+
+\subsubsection*{Por que o painel conta alunos e não matrículas?}
+Um aluno com duas matrículas aparecia duas vezes no ranking e nas contagens. Agora cada aluno conta uma vez, com a média das suas matrículas ativas.
+
+\subsubsection*{E JSON Schema?}
+Os dados são relacionais, então as regras estão como constraints no PostgreSQL, que as aplicam a qualquer cliente.
+
+\end{document}

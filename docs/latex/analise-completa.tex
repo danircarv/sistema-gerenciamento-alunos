@@ -1,0 +1,1043 @@
+\documentclass[11pt]{article}
+\newcommand{\titulocurto}{Sistema de Gerenciamento de Alunos · análise completa}
+\input{estilo}
+
+\begin{document}
+
+\thispagestyle{plain}
+\begin{flushleft}
+\vspace*{18mm}
+{\fontsize{30}{34}\selectfont\bfseries Sistema de Gerenciamento de Alunos\par}
+\vspace{5mm}
+{\Large\itshape Análise completa do código, das telas e dos requisitos das Sprints 0 a 5\par}
+\vspace{10mm}
+{\normalsize Programação Funcional · Haskell com IHP e PostgreSQL\par}
+{\normalsize\textcolor{cinza}{Versão do repositório: commit \cod{96fd274}, dezembro de 2026}\par}
+\vspace{14mm}
+\begin{minipage}{0.86\textwidth}
+\setlength{\parindent}{0pt}
+Este documento descreve o sistema inteiro, da tabela no PostgreSQL até o HTML que chega ao navegador. Cada módulo é explicado pelo que faz, pelas funções que importam e pelos conceitos de programação funcional que usa. No fim, a Seção~\ref{sec:sprints} confere item por item o que as cinco sprints pediram e onde cada coisa está no código.
+
+\medskip
+O projeto tem 4\,578 linhas em 81 arquivos de código, 38 rotas, 106 testes unitários, 15 testes de integração e um teste de estresse próprio, escrito em Haskell.
+\end{minipage}
+\end{flushleft}
+
+\vfill
+\noindent{\small\textcolor{cinza}{Fontes: Alegreya, de Juan Pablo del Peral (Huerta Tipográfica), no texto; Inconsolata, de Raph Levien, no código. Composto em \LaTeX.}}
+
+\newpage
+\setcounter{tocdepth}{2}
+{\small\tableofcontents}
+\newpage
+
+% ---------------------------------------------------------------
+\section{O sistema em uma página}
+
+O sistema é uma aplicação web para uma escola cadastrar alunos, cursos, matrículas e notas. A partir das notas, calcula a média ponderada de cada matrícula e diz se o aluno está aprovado, em recuperação ou reprovado. Um painel junta tudo isso em indicadores, ranking e filtros.
+
+Há dois perfis de usuário. O administrador pode tudo, inclusive gerenciar outros usuários. O professor consulta alunos, cursos e matrículas, lança e corrige notas, mas não altera cadastros nem vê a tela de usuários. Dados sensíveis, como o CPF, ficam cifrados no banco e só o administrador os vê por inteiro.
+
+A regra de negócio mora em funções puras, sem acesso a banco nem a rede, testadas isoladamente. O que tem efeito colateral (ler e gravar no banco, sortear um número, ler o relógio) fica concentrado em poucos lugares, com tipos que deixam o efeito visível. Essa separação é a espinha do projeto e aparece em quase todas as seções abaixo.
+
+\begin{center}
+\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Medida & Valor \\
+\midrule
+Arquivos de código (Haskell, SQL, Nix, shell) & 81 \\
+Linhas de código & 4\,578 \\
+Módulos de domínio puro & 15 \\
+Rotas HTTP & 38 \\
+Testes unitários (Hspec) & 106 \\
+Testes de integração contra PostgreSQL real & 15 \\
+Commits no histórico & 14 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+% ---------------------------------------------------------------
+\section{Tecnologias e frameworks}
+
+\subsection{Linguagem e compilador}
+Haskell, compilado pelo GHC 9.10.3. Cabal 3.16 está presente para as ferramentas do editor, mas quem monta o projeto é o Nix. Haskell foi escolhido pela disciplina: é puramente funcional, tem avaliação preguiçosa por padrão, tipos algébricos, classes de tipos e um sistema de tipos que obriga a declarar efeitos (\cod{IO}).
+
+\subsection{IHP 1.6}
+O IHP (Integrated Haskell Platform) é o framework web. Ele segue o padrão MVC e traz, prontos:
+\begin{itemize}
+\item \textbf{Geração de código a partir do banco.} Cada tabela de \arq{Application/Schema.sql} vira um record Haskell (\cod{Student}, \cod{Course}, \cod{Enrollment}, \cod{Grade}, \cod{User}) em \arq{build/Generated/}. Se o banco muda, o código que usa o campo antigo deixa de compilar.
+\item \textbf{QueryBuilder.} Consultas como \cod{query @Student |> filterWhere (\#name, "Ana") |> fetch} são montadas com funções tipadas e enviadas como SQL parametrizado, o que impede injeção de SQL.
+\item \textbf{HSX.} HTML escrito dentro do Haskell, conferido pelo compilador: tag mal fechada, variável inexistente ou link para ação inexistente são erros de compilação.
+\item \textbf{Rotas tipadas.} Cada ação é um construtor de um tipo de dados; um link é feito com o valor (\cod{ShowStudentAction id}), não com uma string.
+\item \textbf{Geradores (scaffold).} O comando \cod{new-controller} cria controller, views, rotas e tipos de um CRUD.
+\item \textbf{Autenticação e validação.} Sessão por cookie cifrado, hash de senha, bloqueio por tentativas, e um mini-sistema de validação de formulários (\cod{validateField}, \cod{ifValid}).
+\item \textbf{Servidor de desenvolvimento.} Recompila ao salvar e mostra os erros de compilação na própria página.
+\end{itemize}
+
+\subsection{Banco de dados}
+PostgreSQL 17, acessado pela biblioteca \textit{hasql} por baixo do IHP. As regras de integridade estão no próprio banco (chaves estrangeiras, unicidade, \cod{CHECK} e tipos \cod{ENUM}), além das validações no Haskell.
+
+\subsection{Ambiente reproduzível}
+Nix com \textit{flakes}: o arquivo \arq{flake.nix} declara GHC, bibliotecas, PostgreSQL e ferramentas, e o \arq{flake.lock} trava as versões exatas. O \textit{devenv} sobe banco e servidor juntos (\cod{devenv up}); o \textit{direnv} carrega o ambiente ao entrar na pasta. No Windows tudo roda dentro do WSL (Ubuntu), porque o Nix não roda nativamente no Windows.
+
+\subsection{Bibliotecas adicionais}
+\begin{itemize}
+\item \textit{crypton} e \textit{memory}: AES-256-GCM, bytes aleatórios e base64 para o CPF cifrado.
+\item \textit{pwstore-fast}, via IHP: hash de senha PBKDF2-SHA256.
+\item \textit{mtl}/\textit{transformers}: as mônadas \cod{Reader} e \cod{ExceptT}.
+\item \textit{containers}: \cod{Data.Map} para índices por id.
+\item \textit{Hspec}: testes unitários e de integração.
+\item \textit{http-client} e \textit{async}: o gerador de carga do teste de estresse.
+\item No navegador: Bootstrap 5 para o visual, Turbolinks e morphdom (do próprio IHP) para trocar só o conteúdo da página na navegação.
+\end{itemize}
+
+\subsection{Integração contínua}
+O GitHub Actions roda \cod{nix flake check -{}-impure} a cada push na \cod{master}: compila o build de produção, roda os testes unitários e os de integração.
+
+% ---------------------------------------------------------------
+\section{Arquitetura}\label{sec:arquitetura}
+
+\subsection{Camadas}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{3.1cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{3.9cm}@{}}
+\toprule
+Camada & Responsabilidade & Onde \\
+\midrule
+Banco & Tabelas, tipos, restrições de integridade & \arq{Application/Schema.sql}, \arq{Migration/} \\
+Modelos gerados & Records das tabelas, gerados pelo IHP & \arq{build/Generated/} \\
+Domínio puro & Média, validações, permissões, relatórios, painel, CPS, criptografia & \arq{Application/Domain/} \\
+Operações com efeito & Banco, transações, travas, erros em \cod{ExceptT} & \arq{Application/Operacoes.hs} \\
+Helpers & Carregar dados, paginação, componentes de tela & \arq{Application/Helper/} \\
+Controllers & Uma ação por rota; permissão, leitura, decisão & \arq{Web/Controller/} \\
+Views & HTML em HSX, renderizado no servidor & \arq{Web/View/} \\
+Configuração & Middleware de login, \cod{Reader}, chave de criptografia & \arq{Config/Config.hs} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+A regra de dependência é simples: o domínio não importa nada da web nem faz IO. Os controllers chamam o domínio; o domínio nunca chama os controllers. Por isso 106 testes conseguem exercitar a regra de negócio sem banco e sem servidor, em milissegundos.
+
+Os nomes seguem duas línguas de propósito. O que o IHP gera a partir do banco fica em inglês (\cod{Student}, \cod{Enrollment}), como manda a convenção do framework. O domínio escrito à mão fica em português (\cod{Aluno}, \cod{Matricula}), o que também evita colisão de nomes entre as duas camadas. A tela é toda em português.
+
+\subsection{O caminho de uma requisição}
+Tome o clique em \emph{Painel} como exemplo.
+\begin{enumerate}[leftmargin=1.6em]
+\item O navegador pede \cod{GET /?curso=PF101}. O \arq{Web/FrontController.hs} entrega a URL às rotas, que a transformam no valor \cod{WelcomeAction}.
+\item O \cod{beforeAction} do \cod{StaticController} chama \cod{ensureIsUser}: sem sessão, o usuário vai para o login.
+\item A ação lê do banco alunos, cursos, matrículas e notas (\cod{query ... |> fetch}). Isso é IO.
+\item \cod{montarMatriculas} junta os registros em valores do domínio (\cod{Matricula}). Daqui em diante tudo é puro.
+\item \cod{lerFiltros} transforma os parâmetros da URL em \cod{Filtros}, usando \cod{Maybe}.
+\item \cod{runReader (montarPainel ...) configuracao} calcula o painel lendo a configuração (notas de corte, tamanho do ranking) pela mônada \cod{Reader}.
+\item \cod{render WelcomeView \{..\}} gera o HTML com HSX, dentro do \cod{defaultLayout}, e a resposta volta ao navegador.
+\end{enumerate}
+
+Numa gravação o caminho ganha um passo: a ação monta o registro com os dados do formulário, valida, e então chama uma \cod{Operacao} (Seção~\ref{sec:operacoes}). A operação devolve \cod{Left erro} ou \cod{Right resultado}, e o controller decide o que mostrar.
+
+\subsection{Mapa de diretórios}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{4.4cm}X@{}}
+\toprule
+Caminho & Conteúdo \\
+\midrule
+\arq{Application/Schema.sql} & Estrutura do banco \\
+\arq{Application/Migration/} & Quatro migrations, nomeadas com o timestamp Unix \\
+\arq{Application/Fixtures.sql} & Usuários de teste (administrador e professor) \\
+\arq{Application/Domain/} & 15 módulos puros \\
+\arq{Application/Operacoes.hs} & Operações com efeito, em \cod{ExceptT} \\
+\arq{Application/Helper/} & Helpers de controller e de view \\
+\arq{Config/Config.hs} & Configuração da aplicação \\
+\arq{Web/Types.hs}, \arq{Web/Routes.hs} & Tipos das ações e rotas \\
+\arq{Web/Controller/} & Oito controllers \\
+\arq{Web/View/} & 29 views em HSX \\
+\arq{Test/Domain/} & 12 arquivos de teste unitário \\
+\arq{Test/Integration.hs} & Testes contra PostgreSQL real \\
+\arq{Test/Stress/} & Teste de estresse: dados, servidor e gerador de carga \\
+\arq{flake.nix}, \arq{flake.lock}, \arq{.envrc} & Ambiente Nix \\
+\arq{.github/workflows/} & Integração contínua \\
+\arq{docs/} & PDFs de apresentação e estes documentos \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+% ---------------------------------------------------------------
+\section{Banco de dados}
+
+\subsection{Tabelas}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.4cm}X@{}}
+\toprule
+Tabela & Colunas principais \\
+\midrule
+\cod{users} & nome, e-mail único, hash da senha, perfil (\cod{user\_role}), tentativas erradas, bloqueado em \\
+\cod{students} & nome, e-mail único, RA único, CPF cifrado (opcional) \\
+\cod{courses} & nome, código único \\
+\cod{enrollments} & aluno, curso, semestre, estado (\cod{enrollment\_status}), encerrada em, substituída por \\
+\cod{grades} & matrícula, descrição, nota, peso \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+Todas as chaves primárias são UUID gerados pelo banco (\cod{uuid\_generate\_v4()}). Há dois tipos enumerados: \cod{user\_role} (\cod{admin}, \cod{professor}) e \cod{enrollment\_status} (\cod{ativa}, \cod{encerrada}). O IHP transforma cada um num tipo soma do Haskell: \cod{data UserRole = Admin | Professor}.
+
+\subsection{Restrições de integridade}
+O enunciado da Sprint 2 fala em \emph{JSON Schema/constraints}. Como os dados estão num banco relacional, a escolha foi colocar as regras no próprio PostgreSQL, que as aplica a qualquer cliente, mesmo fora do app.
+
+\begin{lstlisting}[language=SQLsimples]
+ALTER TABLE grades ADD CONSTRAINT grades_value_range CHECK ((value >= 0) AND (value <= 10));
+ALTER TABLE students ADD CONSTRAINT students_registration_number_format
+    CHECK (regexp_like(registration_number, '^[0-9]{7}$'));
+ALTER TABLE enrollments ADD CONSTRAINT enrollments_closed_when_encerrada CHECK (
+    ((status = 'ativa') AND (closed_at IS NULL)) OR ((status = 'encerrada') AND (closed_at IS NOT NULL)));
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{Unicidade:} e-mail e RA de aluno, código de curso, e-mail de usuário, e o trio aluno + curso + semestre.
+\item \textbf{CHECK:} nome e código não vazios, formato de e-mail, RA com 7 dígitos, semestre no formato \cod{AAAA.S}, nota entre 0 e 10, peso maior que 0 e até 10, e matrícula encerrada sempre com data de encerramento.
+\item \textbf{Chaves estrangeiras:} apagar um aluno ou curso apaga as matrículas e as notas (\cod{ON DELETE CASCADE}); apagar a matrícula que substituiu outra só solta o vínculo (\cod{ON DELETE SET NULL}), sem perder o histórico.
+\end{itemize}
+
+\subsection{Migrations}
+Cada mudança de estrutura virou um arquivo em \arq{Application/Migration/}, com o timestamp Unix no nome, para que bancos já existentes possam ser atualizados com \cod{migrate}:
+\begin{enumerate}[leftmargin=1.6em]
+\item \cod{1791487599} acrescenta o peso das notas;
+\item \cod{1792072088} cria usuários e perfis e as restrições \cod{CHECK};
+\item \cod{1793725182} acrescenta o CPF cifrado;
+\item \cod{1796155333} acrescenta estado, data de encerramento e vínculo entre matrículas.
+\end{enumerate}
+Um banco novo é criado direto do \arq{Schema.sql}, que já contém tudo; por isso a migration não deve ser rodada num clone novo, como explica o README.
+
+% ---------------------------------------------------------------
+\section{Modelos: tipos algébricos e records}
+
+\subsection{Duas camadas de modelo}
+Os records gerados pelo IHP espelham as tabelas e carregam metadados de validação. Os tipos do domínio são escritos à mão e só têm o que a regra de negócio precisa. O módulo \arq{Conversao.hs} traduz de uma camada para a outra.
+
+\begin{lstlisting}
+data Avaliacao = Avaliacao
+    { descricao :: Text
+    , nota :: Double
+    , peso :: Double
+    } deriving (Eq, Show)
+
+data Matricula = Matricula
+    { aluno :: Aluno
+    , curso :: Curso
+    , semestre :: Text
+    , estado :: EnrollmentStatus
+    , avaliacoes :: [Avaliacao]
+    } deriving (Eq, Show)
+
+data Situacao
+    = Aprovado
+    | Recuperacao
+    | Reprovado
+    | SemNotas
+    deriving (Eq, Show, Enum, Bounded)
+\end{lstlisting}
+
+\cod{Avaliacao} e \cod{Matricula} são \emph{tipos produto} (records): um valor tem todos os campos ao mesmo tempo. \cod{Situacao} é um \emph{tipo soma}: um valor é exatamente uma das alternativas. \cod{deriving (Enum, Bounded)} permite listar todas as situações com \cod{[minBound .. maxBound]}, o que o painel usa para montar os filtros e as contagens sem repetir a lista à mão.
+
+\cod{ErroValidacao} também é um tipo soma, e cada construtor carrega o dado que explica o erro: \cod{NotaForaDoIntervalo Double}, \cod{RaInvalido Text}, \cod{QuantidadeDeNotasIncorreta Int Int}. Um erro é um valor que se pode comparar, testar e transformar em mensagem.
+
+\subsection{Recursos de tipo dos modelos gerados}
+\begin{itemize}
+\item \cod{Id Student} e \cod{Id Course} são tipos diferentes, embora ambos guardem um UUID. Passar o id de um curso onde se espera o de um aluno não compila.
+\item O campo \cod{role} virou \cod{role\_} porque \cod{role} é palavra reservada no código gerado.
+\item \cod{newRecord @Student}, \cod{set \#name "Ana"} e \cod{fill @'["name", "email"]} usam aplicação de tipo (\cod{@}), rótulos sobrecarregados (\cod{\#name}) e listas no nível de tipo (\cod{'[...]}). O compilador confere que cada campo existe.
+\end{itemize}
+
+\subsection{Conversão entre as camadas}
+\begin{lstlisting}
+montarMatriculas :: [Student] -> [Course] -> [Enrollment] -> [Grade] -> [Matricula]
+montarMatriculas students courses enrollments grades = concatMap montar enrollments
+  where
+    alunos = indicePorId students
+    cursos = indicePorId courses
+    notas = notasPorMatricula grades
+    montar enrollment = maybeToList do
+        student <- Map.lookup enrollment.studentId alunos
+        course <- Map.lookup enrollment.courseId cursos
+        pure (matriculaDe student course enrollment (Map.findWithDefault [] enrollment.id notas))
+\end{lstlisting}
+A função usa três ideias. \cod{concatMap} aplica \cod{montar} a cada matrícula e junta as listas resultantes. O bloco \cod{do} roda na mônada \cod{Maybe}: se o aluno ou o curso não for encontrado, o resultado é \cod{Nothing} e \cod{maybeToList} o transforma em lista vazia, sem nenhum \cod{if}. E os índices \cod{Data.Map} trocaram uma versão anterior que filtrava as listas inteiras para cada matrícula; o teste de estresse mostrou que aquela versão levava 10 segundos com 8\,000 matrículas (Seção~\ref{sec:estresse}).
+
+% ---------------------------------------------------------------
+\section{O domínio puro, módulo a módulo}
+\label{sec:dominio}
+
+Os 15 módulos de \arq{Application/Domain/} não fazem IO. A ordem abaixo vai do mais simples ao mais elaborado.
+
+\subsection{Validações (\arq{Validacao.hs})}
+Cada validação recebe um valor e devolve \cod{Either ErroValidacao a}: \cod{Left} com o motivo, ou \cod{Right} com o valor já limpo.
+
+\begin{lstlisting}
+validarNota :: Double -> Either ErroValidacao Double
+validarNota valor
+    | valor >= notaMinima && valor <= notaMaxima = Right valor
+    | otherwise = Left (NotaForaDoIntervalo valor)
+
+validarAvaliacao :: Avaliacao -> Either ErroValidacao Avaliacao
+validarAvaliacao Avaliacao { descricao, nota, peso } = do
+    descricaoValida <- validarNaoVazio "descrição" descricao
+    notaValida <- validarNota nota
+    pesoValido <- validarPeso peso
+    pure Avaliacao { descricao = descricaoValida, nota = notaValida, peso = pesoValido }
+\end{lstlisting}
+\cod{validarNota} é das funções mais simples do projeto: duas \emph{guardas} (\cod{|}) e nada mais. \cod{validarAvaliacao} mostra o \cod{Either} como mônada: o \cod{do} encadeia três validações e para na primeira que falhar, sem nenhum teste explícito de erro. O padrão à esquerda, \cod{Avaliacao \{ descricao, nota, peso \}}, desmonta o record (\emph{named field puns}).
+
+As outras validações seguem o mesmo molde: \cod{validarEmail} (separa no \cod{@} e confere o domínio), \cod{validarRa} (7 dígitos), \cod{validarSemestre} (\cod{AAAA.1} ou \cod{AAAA.2}), \cod{validarSenha} (8 caracteres, letras e números) e \cod{validarNaoVazio}. \cod{mensagemErro} usa \cod{\textbackslash case} para transformar cada erro numa frase em português.
+
+\cod{validarNaoVazio "nome"} é aplicação parcial: a função recebe dois argumentos, e fixar o primeiro produz um validador pronto para o campo nome. É assim que os controllers a usam.
+
+\subsection{Médias e situação (\arq{Media.hs})}
+Este módulo responde ao item ``cálculo de IMC adaptado para média ponderada''. O IMC combina duas medidas num índice e o classifica em faixas; aqui as notas e os pesos viram a média $\Sigma(\text{nota}\times\text{peso}) \div \Sigma(\text{peso})$, e a média é classificada em faixas: a partir de 7 aprovado, a partir de 5 recuperação, abaixo de 5 reprovado.
+
+\begin{lstlisting}
+mediaSimples :: [Double] -> Maybe Double
+mediaSimples [] = Nothing
+mediaSimples notas = Just (sum notas / fromIntegral (length notas))
+
+termosDaMedia :: [Avaliacao] -> Maybe (Double, Double, Double)
+termosDaMedia avaliacoes
+    | somaDosPesos <= 0 = Nothing
+    | otherwise = Just (somaPonderada, somaDosPesos, somaPonderada / somaDosPesos)
+  where
+    somaPonderada = sum [nota * peso | Avaliacao { nota, peso } <- avaliacoes]
+    somaDosPesos = sum [peso | Avaliacao { peso } <- avaliacoes]
+\end{lstlisting}
+\cod{mediaSimples} usa casamento de padrão na lista vazia: média de nada é \cod{Nothing}, não uma divisão por zero. \cod{termosDaMedia} usa duas \emph{list comprehensions}; o padrão à esquerda do \cod{<-} já desmonta cada avaliação. As somas ficam no \cod{where} e, por causa da avaliação preguiçosa, só são calculadas se a guarda precisar delas.
+
+\begin{lstlisting}
+classificarCom :: Double -> Double -> Maybe Double -> Situacao
+classificarCom _ _ Nothing = SemNotas
+classificarCom aprovacao recuperacao (Just media)
+    | arredondada >= aprovacao = Aprovado
+    | arredondada >= recuperacao = Recuperacao
+    | otherwise = Reprovado
+  where
+    arredondada = arredondarNota media
+
+classificar :: Maybe Double -> Situacao
+classificar = classificarCom corteAprovacao corteRecuperacao
+\end{lstlisting}
+\cod{classificar} é \emph{currying} na prática: \cod{classificarCom} recebe três argumentos, um de cada vez; aplicar só os dois primeiros devolve uma função que espera o terceiro. O arredondamento vem antes da comparação para que 6,999999, resultado comum de ponto flutuante, conte como 7,00.
+
+\begin{lstlisting}
+calculadoraComPesos :: [Double] -> [Double] -> Either ErroValidacao Double
+calculadoraComPesos pesos = \notas ->
+    if length notas /= length pesos
+        then Left (QuantidadeDeNotasIncorreta (length pesos) (length notas))
+        else do
+            notasValidas <- mapM validarNota notas
+            pesosValidos <- mapM validarPeso pesos
+            let avaliacoes = zipWith (Avaliacao "") notasValidas pesosValidos
+            maybe (Left (QuantidadeDeNotasIncorreta (length pesos) 0)) Right (mediaPonderada avaliacoes)
+
+mediaProvasETrabalho :: [Double] -> Either ErroValidacao Double
+mediaProvasETrabalho = calculadoraComPesos [3, 3, 4]
+\end{lstlisting}
+Este é o exemplo de \emph{closure} pedido na Sprint 1 (``calculadora de média com pesos fixos''). \cod{calculadoraComPesos [3, 3, 4]} devolve uma função que \emph{lembra} os pesos do ambiente em que foi criada; \cod{mediaProvasETrabalho [8, 6, 9]} usa esses pesos sem recebê-los de novo. O corpo ainda mostra \cod{mapM} no \cod{Either} (valida a lista inteira e para no primeiro erro) e \cod{zipWith} juntando notas e pesos.
+
+\begin{lstlisting}
+arredondar :: Int -> Double -> Double
+arredondar casas valor = fromIntegral (floor (valor * fator + 0.5) :: Integer) / fator
+  where
+    fator = 10 ^ casas
+
+resumirAvaliacoes :: [Avaliacao] -> Text
+resumirAvaliacoes [] = "Nenhuma nota lançada"
+resumirAvaliacoes [Avaliacao { descricao, nota }] = "1 nota: " <> descricao <> " (" <> formatarNota nota <> ")"
+resumirAvaliacoes avaliacoes@(Avaliacao { nota = primeira } : _) =
+    tshow (length avaliacoes) <> " notas, maior " <> formatarNota maior <> ", menor " <> formatarNota menor
+\end{lstlisting}
+\cod{arredondar} existe porque o \cod{round} do Haskell arredonda o 5 para o par mais próximo (6,625 daria 6,62); a escola espera 6,63. \cod{resumirAvaliacoes} mostra o casamento de padrão pelo formato da lista: vazia, com um elemento, e com vários, usando o \emph{as-pattern} \cod{avaliacoes@(...)} para ter ao mesmo tempo a lista inteira e o primeiro elemento.
+
+\subsection{Relatórios (\arq{Relatorio.hs})}
+Responde ao item da Sprint 2 sobre \emph{map}, \emph{filter}, \emph{fold/reduce} e \emph{concatMap/flatMap}.
+
+\begin{lstlisting}
+todasAsAvaliacoes :: [Matricula] -> [Avaliacao]
+todasAsAvaliacoes = concatMap avaliacoes
+
+estatisticas :: [Double] -> Estatisticas
+estatisticas = foldl' acumular (Estatisticas 0 0 Nothing Nothing)
+  where
+    acumular Estatisticas { quantidade, soma, maior, menor } valor = Estatisticas
+        { quantidade = quantidade + 1
+        , soma = soma + valor
+        , maior = Just (maybe valor (max valor) maior)
+        , menor = Just (maybe valor (min valor) menor)
+        }
+
+mediaGeral :: [Matricula] -> Maybe Double
+mediaGeral = mediaDasEstatisticas . estatisticas . mediasComNota
+\end{lstlisting}
+\cod{todasAsAvaliacoes} é \cod{concatMap} (o \emph{flatMap} de outras linguagens): cada matrícula devolve uma lista de notas e o resultado é uma lista só. \cod{estatisticas} é um \emph{fold} estrito pela esquerda que calcula quantidade, soma, maior e menor numa única passada; \cod{foldl'} em vez de \cod{foldl} evita acumular cálculos pendentes na memória. \cod{mediaGeral} é composição de funções sem nomear o argumento (estilo \emph{point-free}).
+
+As funções que selecionam matrículas por situação, por aluno e por curso são feitas com \cod{filter}:
+\cod{matriculasNaSituacao}, \cod{matriculasDoAluno} e \cod{matriculasDoCurso}. A média de cada matrícula
+(\cod{mediasDasMatriculas}) e o resumo de cada curso (\cod{resumoPorCurso}) são \cod{map}. A taxa de aprovação e
+o melhor desempenho usam \cod{foldr}. Por fim, \cod{matriculasAtivas} separa as matrículas em vigor das encerradas.
+
+\subsection{CPF (\arq{Cpf.hs})}
+\begin{lstlisting}
+digitosVerificadores :: [Int] -> [Int]
+digitosVerificadores base = [primeiro, segundo]
+  where
+    primeiro = digito base
+    segundo = digito (base <> [primeiro])
+    digito numeros = case sum (zipWith (*) numeros [length numeros + 1, length numeros .. 2]) `mod` 11 of
+        resto | resto < 2 -> 0
+              | otherwise -> 11 - resto
+\end{lstlisting}
+O algoritmo oficial dos dígitos verificadores em quatro linhas: \cod{zipWith (*)} multiplica cada dígito pelo seu peso decrescente, \cod{sum} soma, e uma guarda dentro do \cod{case} aplica a regra do resto. \cod{validarCpf} aceita o número com ou sem pontuação, recusa sequências repetidas como 111.111.111-11 e devolve só os dígitos. \cod{mascararCpf} produz \cod{***.982.247-**} para quem não pode ver o dado inteiro.
+
+\subsection{Criptografia (\arq{Criptografia.hs})}
+\begin{lstlisting}
+newtype ChaveDeCriptografia = ChaveDeCriptografia ByteString
+
+lerChave :: Text -> Either Text ChaveDeCriptografia
+
+cifrarComNonce :: ChaveDeCriptografia -> ByteString -> Text -> Maybe Text
+cifrarComNonce chave nonce texto = do
+    aead <- prepararAead chave nonce
+    let (AuthTag etiqueta, cifrado) = aeadSimpleEncrypt aead dadosAssociados (cs texto :: ByteString) tamanhoDaEtiqueta
+    pure (cs (convertToBase Base64 (nonce <> convert etiqueta <> cifrado) :: ByteString))
+
+decifrar :: ChaveDeCriptografia -> Text -> Maybe Text
+\end{lstlisting}
+O \cod{newtype} impede que uma \cod{ByteString} qualquer seja usada como chave: o construtor não é exportado e a única porta de entrada é \cod{lerChave}, que confere se a chave tem 32 bytes (um \emph{smart constructor}). A cifra é AES-256-GCM: o resultado junta nonce, etiqueta de autenticação e texto cifrado, em base64. \cod{decifrar} devolve \cod{Nothing} se a chave estiver errada ou se alguém alterar um único caractere do valor gravado, porque o GCM confere a etiqueta.
+
+As duas funções são puras. O único passo com efeito, sortear o nonce, fica fora do domínio, em \cod{cifrarCampo} (Seção~\ref{sec:operacoes}). Isso permite testar a cifra com nonces fixos.
+
+\subsection{Configuração com Reader (\arq{Configuracao.hs})}
+\begin{lstlisting}
+data Configuracao = Configuracao
+    { notaDeAprovacao :: Double
+    , notaDeRecuperacao :: Double
+    , posicoesNoRanking :: Int
+    , matriculasPorSemestre :: Int
+    }
+
+classificarConfigurado :: Maybe Double -> Reader Configuracao Situacao
+classificarConfigurado media = do
+    aprovacao <- asks notaDeAprovacao
+    recuperacao <- asks notaDeRecuperacao
+    pure (classificarCom aprovacao recuperacao media)
+\end{lstlisting}
+A mônada \cod{Reader} resolve um problema concreto: várias funções do painel precisam das notas de corte e do tamanho do ranking, e passar a configuração como argumento em todas poluiria as assinaturas. Com \cod{Reader Configuracao}, a configuração fica implícita no ambiente e cada função a lê com \cod{asks}. O controller executa tudo uma vez com \cod{runReader (montarPainel ...) configuracao}, e a configuração vem de \arq{Config/Config.hs}. Nos testes, a mesma função roda com outra configuração e a mesma média muda de situação.
+
+\subsection{Functors sobre coleções (\arq{Colecoes.hs})}
+\begin{lstlisting}
+data PorSituacao a = PorSituacao
+    { aprovados :: a
+    , emRecuperacao :: a
+    , reprovados :: a
+    , semNotas :: a
+    }
+
+instance Functor PorSituacao where
+    fmap f (PorSituacao a r p s) = PorSituacao (f a) (f r) (f p) (f s)
+
+instance Foldable PorSituacao where
+    foldr f inicial (PorSituacao a r p s) = f a (f r (f p (f s inicial)))
+\end{lstlisting}
+\cod{PorSituacao} é um contêiner com um valor por situação, e as instâncias de \cod{Functor} e \cod{Foldable} foram escritas à mão para deixar o conceito visível. O painel agrupa os alunos num \cod{PorSituacao [DesempenhoAluno]}; \cod{fmap length} transforma isso num \cod{PorSituacao Int} com as contagens, e \cod{sum} (do \cod{Foldable}) dá o total. Os testes conferem as duas leis do functor: \cod{fmap id} é \cod{id}, e \cod{fmap (f . g)} é \cod{fmap f . fmap g}.
+
+O mesmo \cod{fmap} aparece em listas (\cod{map}), em \cod{Maybe} (\cod{formatarCpf <\$> cpfDecifrado}) e em \cod{IO} (\cod{map cursoDeCourse <\$> fetch}). Nos controllers há também \cod{Applicative}: \cod{opcoesDeMatricula <\$> alunos <*> cursos <*> pure matriculas} combina três consultas numa chamada.
+
+\subsection{Avaliação preguiçosa (\arq{Semestres.hs})}
+\begin{lstlisting}
+proximoSemestre :: Text -> Text
+proximoSemestre semestre = case Text.splitOn "." semestre of
+    [ano, "1"] -> ano <> ".2"
+    [ano, "2"] | Just numero <- readMaybe (Text.unpack ano) -> tshow (numero + 1 :: Int) <> ".1"
+    _ -> semestre
+
+semestresAPartirDe :: Text -> [Text]
+semestresAPartirDe = iterate proximoSemestre
+
+proximosSemestres :: Int -> Text -> [Text]
+proximosSemestres quantidade = take quantidade . semestresAPartirDe
+\end{lstlisting}
+\cod{semestresAPartirDe "2026.2"} é uma lista \emph{infinita}: 2026.2, 2027.1, 2027.2 e assim por diante. Ela só existe porque Haskell avalia por demanda: \cod{take 4} pede quatro elementos e só esses são calculados. O formulário de matrícula usa isso para sugerir os próximos semestres. Outros exemplos no projeto: o ranking numera as posições com a lista infinita \cod{[1 ..]}; \cod{classificarCom (error "x") (error "x") Nothing} devolve \cod{SemNotas} sem avaliar os dois primeiros argumentos; um campo de record que contém \cod{error} não quebra o programa se nunca for lido. Os testes demonstram os três casos.
+
+\subsection{Continuation Passing Style (\arq{PipelineMatricula.hs})}
+\begin{lstlisting}
+type Etapa curso r = PedidoMatricula curso -> (ErroMatricula -> r) -> (PedidoMatricula curso -> r) -> r
+
+validarFormatoDoSemestre :: Etapa curso r
+validarFormatoDoSemestre pedido falhar continuar = case validarSemestre pedido.semestrePedido of
+    Left erro -> falhar (FormatoInvalido erro)
+    Right semestre -> continuar pedido { semestrePedido = semestre }
+
+processarMatricula :: Eq curso => Int -> [PedidoMatricula curso] -> [PedidoMatricula curso] -> Etapa curso r
+processarMatricula limite ativas todas pedido falhar concluir =
+    validarFormatoDoSemestre pedido falhar \formatado ->
+        verificarDuplicidade todas formatado falhar \inedito ->
+            verificarLimite limite ativas inedito falhar concluir
+\end{lstlisting}
+Em estilo de passagem de continuação, uma função não devolve o resultado: ela recebe ``o que fazer depois'' e chama essa função. Cada etapa do pipeline de matrícula recebe duas continuações, uma de erro e uma de sucesso, e chama a certa. As etapas se encadeiam passando a próxima como continuação de sucesso: formato do semestre, depois duplicidade, depois limite de matrículas ativas por semestre.
+
+Como o tipo do resultado \cod{r} é genérico, quem chama decide o que o pipeline produz. Nos testes as continuações são \cod{Left} e \cod{Right}, e o resultado é um \cod{Either}. Em outro teste são \cod{mensagemErroMatricula} e \cod{const "ok"}, e o resultado é um texto. Na operação de matrícula o pipeline vira \cod{Either} e entra na cadeia de \cod{ExceptT}. A regra fica uma só, e o formato do resultado é escolhido na ponta.
+
+A duplicidade é conferida contra todas as matrículas do aluno, inclusive as encerradas, porque o banco não aceita repetir aluno, curso e semestre. O limite conta só as ativas, porque uma matrícula encerrada não ocupa vaga.
+
+\subsection{Painel (\arq{Painel.hs})}
+É o módulo mais elaborado do domínio. Junta \cod{Maybe}, \cod{Reader}, \cod{Functor}, \cod{Data.Map}, avaliação preguiçosa e as funções de alta ordem.
+
+\begin{lstlisting}
+lerFiltros :: Maybe Text -> Maybe Text -> Maybe Text -> Filtros
+lerFiltros curso semestre situacao = Filtros
+    { filtroCurso = textoOpcional curso
+    , filtroSemestre = textoOpcional semestre >>= either (const Nothing) Just . validarSemestre
+    , filtroSituacao = textoOpcional situacao >>= lerSituacao
+    }
+\end{lstlisting}
+Os parâmetros da URL podem faltar, vir vazios ou vir errados. O operador \cod{>>=} da mônada \cod{Maybe} encadeia ``se existe, limpe; se ainda existe, valide''. Qualquer passo que falhe vira \cod{Nothing}, que significa ``sem filtro''. Uma URL adulterada nunca derruba a página.
+
+\begin{lstlisting}
+aplicarFiltros :: Filtros -> [Aluno] -> [Matricula] -> Reader Configuracao [DesempenhoAluno]
+aplicarFiltros Filtros { filtroCurso, filtroSemestre, filtroSituacao } alunos matriculas = do
+    desempenhos <- mapM (\alunoAtual -> desempenhoDe alunoAtual (doAluno alunoAtual)) considerados
+    pure (filter naSituacaoPedida desempenhos)
+  where
+    doFiltro = filter doSemestre (filter doCurso (matriculasAtivas matriculas))
+    porAluno = Map.fromListWith (flip (<>)) [(matricula.aluno.ra, [matricula]) | matricula <- doFiltro]
+    doAluno alunoAtual = Map.findWithDefault [] alunoAtual.ra porAluno
+\end{lstlisting}
+O painel conta \emph{alunos}, não matrículas. Cada aluno aparece uma vez, com a média das suas matrículas ativas no filtro; sem filtro de curso ou semestre, entram também os alunos ainda sem matrícula, como ``sem notas''. \cod{porAluno} agrupa as matrículas por RA numa única passada. \cod{mapM} roda \cod{desempenhoDe} na mônada \cod{Reader}, para que a classificação de cada aluno use as notas de corte configuradas.
+
+\begin{lstlisting}
+ranking :: [DesempenhoAluno] -> Reader Configuracao [Posicao]
+ranking desempenhos = do
+    limite <- asks posicoesNoRanking
+    pure (take limite (zipWith posicionar [1 ..] ordenados))
+  where
+    ordenados = sortOn (Down . snd) [(desempenho, media) | desempenho <- desempenhos, Just media <- [desempenho.mediaDoAluno]]
+\end{lstlisting}
+O ranking lê o tamanho da configuração, ordena da maior média para a menor (\cod{Down} inverte a ordem), numera com a lista infinita \cod{[1 ..]} e corta com \cod{take}. O padrão \cod{Just media <- [...]} dentro da comprehension descarta, sem \cod{if}, os alunos que ainda não têm média. \cod{montarPainel} junta tudo: agrupa os desempenhos por situação, faz \cod{fmap length} para as contagens, \cod{concatMap} para as matrículas do painel, e o resumo por curso.
+
+\subsection{Erros da aplicação (\arq{Erros.hs})}
+\begin{lstlisting}
+data ErroAplicacao
+    = ErroDeValidacao ErroValidacao
+    | ErroDeMatricula ErroMatricula
+    | NaoEncontrado Text
+    | RestricaoDoBanco Text
+    | FalhaNoBanco Text
+    | FalhaDeCriptografia
+
+erroDoBanco :: Text -> ErroAplicacao
+erroDoBanco texto = maybe (FalhaNoBanco texto) RestricaoDoBanco (restricaoViolada texto)
+
+restricaoViolada :: Text -> Maybe Text
+restricaoViolada texto = find (`Text.isInfixOf` texto) (map fst mensagensDasRestricoes)
+\end{lstlisting}
+Um único tipo soma descreve tudo o que uma operação pode recusar. \cod{erroDoBanco} lê o texto de um erro do PostgreSQL, procura o nome de uma restrição conhecida e devolve, por exemplo, \cod{RestricaoDoBanco "students\_email\_key"}, que \cod{mensagemDoErro} traduz para ``Este e-mail já está cadastrado''. Erros desconhecidos viram uma mensagem genérica, sem expor detalhes internos ao usuário. \cod{traduzirMensagemDoFormulario} faz o mesmo com as mensagens que o IHP escreve em inglês quando um campo numérico chega vazio ou inválido.
+
+\subsection{Permissões (\arq{Acesso.hs})}
+\begin{lstlisting}
+podeAcessar :: UserRole -> Recurso -> Acao -> Bool
+podeAcessar Admin _ _ = True
+podeAcessar Professor Usuarios _ = False
+podeAcessar Professor _ Ler = True
+podeAcessar Professor Notas Escrever = True
+podeAcessar Professor _ Escrever = False
+\end{lstlisting}
+A tabela de permissões inteira é uma função de cinco linhas. O casamento de padrão é lido de cima para baixo: a primeira linha que casar vale. Por isso a regra ``professor não vê usuários'' vem antes de ``professor lê tudo''. Os testes percorrem todas as combinações de \cod{Recurso} e \cod{Acao} com \cod{[minBound .. maxBound]}. \cod{podeVerDadosSensiveis} decide quem vê o CPF inteiro, e \cod{mensagemDeAcessoNegado} escolhe a frase conforme o perfil ainda possa ou não consultar o recurso.
+
+\subsection{Paginação (\arq{Paginacao.hs})}
+O módulo mais simples depois das validações: \cod{paginaDe} calcula o total de páginas e ajusta a página pedida ao intervalo existente (página 0, negativa ou além da última vira a primeira ou a última), e \cod{deslocamento} diz quantos registros pular. É aritmética pura, testável e reaproveitada pelas três listas paginadas.
+
+% ---------------------------------------------------------------
+\section{Efeitos colaterais controlados}
+\label{sec:operacoes}
+
+\subsection{IO isolado}
+Nenhuma função de \arq{Application/Domain/} tem \cod{IO} no tipo, e o compilador garante isso. Os efeitos ficam em três lugares: as ações dos controllers (ler parâmetros, consultar o banco, responder), \arq{Application/Operacoes.hs} (gravar com segurança) e \arq{Config/Config.hs} (ler variáveis de ambiente na inicialização). Ler o relógio para sugerir semestres, por exemplo, é um passo de IO de uma linha (\cod{semestresSugeridos}); o cálculo de qual é o semestre de uma data é puro (\cod{semestreDaData}).
+
+\subsection{A mônada Operacao}
+\begin{lstlisting}
+type Operacao = ExceptT ErroAplicacao IO
+
+noBanco :: IO a -> Operacao a
+noBanco acao = ExceptT ((Right <$> acao) `Exception.catches`
+    [ Exception.Handler \(erro :: HasqlError) -> pure (Left (erroDoBanco (tshow erro)))
+    , Exception.Handler \(erro :: HasqlSessionError) -> pure (Left (erroDoBanco (tshow erro)))
+    , Exception.Handler \(_ :: RecordNotFoundException) -> pure (Left (NaoEncontrado "registro"))
+    ])
+\end{lstlisting}
+\cod{ExceptT} é um \emph{transformador de mônada}: acrescenta ao \cod{IO} a capacidade de falhar com um valor. Dentro de um \cod{do} em \cod{Operacao}, o primeiro \cod{Left} interrompe o resto, como no \cod{Either}, mas cada passo pode fazer IO. \cod{noBanco} é a fronteira: transforma as exceções do banco em \cod{Left} com um \cod{ErroAplicacao}. Ela captura só essas exceções; as que o IHP usa internamente para responder à requisição passam direto. \cod{exigir} traz para dentro da cadeia um \cod{Either} vindo do domínio puro, e \cod{falhar} interrompe com um erro.
+
+\subsection{Transação com rollback}
+\begin{lstlisting}
+emTransacao :: (?modelContext :: ModelContext) => ((?modelContext :: ModelContext) => Operacao a) -> Operacao a
+emTransacao operacao = ExceptT $
+    Exception.handle (\(Desfazer erro) -> pure (Left erro))
+        (withTransaction (runExceptT operacao >>= either (Exception.throwIO . Desfazer) (pure . Right)))
+\end{lstlisting}
+O \cod{withTransaction} do IHP só desfaz a transação se houver exceção, e a \cod{Operacao} termina com um valor \cod{Left}, não com exceção. \cod{emTransacao} faz a ponte: se o resultado for \cod{Left}, lança a exceção \cod{Desfazer} para o banco dar \emph{rollback}, captura logo em seguida e devolve o mesmo erro como \cod{Left}. O tipo do argumento é de posto superior (\emph{rank-N}): a operação recebe a conexão da transação pelo parâmetro implícito \cod{?modelContext}. Um teste de integração grava um registro, falha em seguida e confere que o registro sumiu.
+
+\subsection{Trava por aluno e troca de matrícula}
+\begin{lstlisting}
+travarAluno :: (?modelContext :: ModelContext) => Id Student -> Operacao ()
+travarAluno alunoId = do
+    aluno <- noBanco (fetch alunoId)
+    _ <- noBanco (aluno |> set #name aluno.name |> updateRecord)
+    pure ()
+
+trocarMatricula :: (?modelContext :: ModelContext) => Configuracao -> Id Enrollment -> Enrollment -> Operacao Enrollment
+trocarMatricula configuracao antigaId nova = emTransacao do
+    alunoDaMatricula <- (.studentId) <$> noBanco (fetch antigaId)
+    travarAluno alunoDaMatricula
+    antiga <- noBanco (fetch antigaId)
+    exigir ErroDeMatricula (exigirAtiva antiga.status)
+    validada <- validarPedido configuracao (Just antiga.id) (nova |> set #studentId antiga.studentId)
+    criada <- noBanco (createRecord validada)
+    agora <- lift getCurrentTime
+    _ <- noBanco (antiga
+        |> set #status Encerrada
+        |> set #closedAt (Just agora)
+        |> set #replacedById (Just criada.id)
+        |> updateRecord)
+    pure criada
+\end{lstlisting}
+A troca de matrícula atende ao pedido do professor: a matrícula não é alterada. A antiga é encerrada, com data, fica no histórico com as notas e aponta para a nova; a nova é criada pelo mesmo pipeline em CPS. Tudo roda numa transação. A trava existe por causa do teste de estresse: 50 trocas simultâneas da mesma matrícula eram aceitas 18 vezes, porque cada transação lia a matrícula como ``ativa'' antes de as outras terminarem. O \cod{UPDATE} sem efeito na linha do aluno segura essa linha até o fim da transação, e quem chega depois espera e então lê o estado atualizado. A trava usa o ORM porque, no IHP 1.6, o SQL escrito à mão roda numa conexão fora da transação. Depois da correção, das 50 trocas simultâneas exatamente uma é aceita.
+
+\cod{matricular} e \cod{naMatriculaAtiva} (usada para lançar, editar e excluir notas) seguem o mesmo molde: transação, trava, validação, gravação. Uma nota não entra em matrícula encerrada.
+
+\subsection{Os controllers no fim da cadeia}
+\begin{lstlisting}
+comResultado :: Operacao a -> (ErroAplicacao -> IO r) -> (a -> IO r) -> IO r
+comResultado operacao seErro seOk = runExceptT operacao >>= either seErro seOk
+\end{lstlisting}
+\cod{comResultado} roda a operação e entrega o resultado a uma de duas continuações, outra vez em estilo CPS. O controller passa o que fazer em cada caso: mostrar o formulário com a mensagem, ou gravar e redirecionar. Nenhuma falha prevista chega ao usuário como página de erro 500.
+
+% ---------------------------------------------------------------
+\section{Conceitos de programação funcional: onde está cada um}
+\label{sec:conceitos}
+
+\begin{center}
+\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{9.4cm}@{}}
+\toprule
+Conceito & Onde e como aparece \\
+\midrule
+\endhead
+Função pura & Todo \arq{Application/Domain/}: mesma entrada, mesma saída, sem efeito. \\
+Imutabilidade & Nenhum valor é alterado; \cod{set \#campo} devolve um registro novo. \\
+Tipo produto (record) & \cod{Aluno}, \cod{Avaliacao}, \cod{Matricula}, \cod{Configuracao}, \cod{Painel}. \\
+Tipo soma & \cod{Situacao}, \cod{ErroValidacao}, \cod{ErroMatricula}, \cod{ErroAplicacao}, \cod{UserRole}, \cod{EnrollmentStatus}, \cod{Recurso}, \cod{Acao}. \\
+Casamento de padrão & \cod{podeAcessar}, \cod{mediaSimples}, \cod{resumirAvaliacoes}, \cod{naSituacao}, \cod{proximoSemestre}. \\
+Guardas & \cod{validarNota}, \cod{classificarCom}, \cod{validarCpf}, \cod{manterProprioAcesso}. \\
+List comprehension & \cod{termosDaMedia}, \cod{boletim}, \cod{alunosPorSituacao}, \cod{opcoesDeMatricula}, \cod{ranking}, \cod{paraPares}. \\
+Funções de alta ordem & \cod{map}, \cod{filter}, \cod{foldr}, \cod{foldl'}, \cod{concatMap}, \cod{zipWith}, \cod{sortOn}, \cod{find}. \\
+Closure & \cod{calculadoraComPesos} devolve uma função que lembra os pesos. \\
+Currying e aplicação parcial & \cod{classificar = classificarCom 7 5}; \cod{validarNaoVazio "nome"}; \cod{validarCom validarEmail}. \\
+Composição e point-free & \cod{mediaGeral = mediaDasEstatisticas . estatisticas . mediasComNota}. \\
+Functor & Instância própria de \cod{PorSituacao}; \cod{fmap} em listas, \cod{Maybe} e \cod{IO}. \\
+Foldable & Instância própria de \cod{PorSituacao}; \cod{sum contagem}. \\
+Applicative & \cod{opcoesDeMatricula <\$> alunos <*> cursos <*> pure matriculas}. \\
+Mônada Maybe & \cod{lerFiltros}, \cod{montarMatriculas}, \cod{cifrarComNonce}, \cod{textoOpcional}. \\
+Mônada Either & \cod{validarAvaliacao}, \cod{calculadoraComPesos}, \cod{lerChave}. \\
+Mônada Reader & \cod{classificarConfigurado}, \cod{aplicarFiltros}, \cod{ranking}, \cod{montarPainel}. \\
+Mônada IO & Controllers, \cod{Operacoes}, \cod{Config}. \\
+Transformador ExceptT & \cod{Operacao = ExceptT ErroAplicacao IO}. \\
+StateT & O \cod{ConfigBuilder} do IHP, usado em \arq{Config.hs}, é um \cod{StateT} sobre \cod{IO}. \\
+Avaliação preguiçosa & \cod{iterate}, \cod{take}, \cod{[1 ..]}, argumentos e campos não avaliados. \\
+Avaliação estrita & \cod{foldl'} em \cod{estatisticas}. \\
+CPS & \cod{PipelineMatricula}, \cod{comResultado}. \\
+Classes de tipos & Instâncias de \cod{Functor}, \cod{Foldable}, \cod{CanSelect}, \cod{Exception}. \\
+newtype e smart constructor & \cod{ChaveDeCriptografia} com \cod{lerChave}. \\
+Tipos fantasmas & \cod{Id Student} diferente de \cod{Id Course}. \\
+Nível de tipo & \cod{fill @'["name", "email"]}, \cod{\#name}, \cod{@Student}. \\
+Parâmetros implícitos & \cod{?modelContext}, \cod{?context}, \cod{?request}. \\
+Tipos de posto superior & \cod{emTransacao}, \cod{naMatriculaAtiva}. \\
+Exceções e erros como valor & \cod{noBanco} converte exceção em \cod{Left}; \cod{Desfazer} faz o caminho inverso. \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+% ---------------------------------------------------------------
+\section{Camada web: rotas, controllers e scaffold}
+
+\subsection{Scaffold}
+Os CRUDs de alunos, cursos, matrículas e notas foram gerados com \cod{new-controller}, que cria, para cada entidade: o tipo do controller em \arq{Web/Types.hs}, o bloco de rotas em \arq{Web/Routes.hs}, o controller com sete ações (listar, novo, ver, criar, editar, atualizar, excluir) e as quatro views (lista, novo, ver, editar). Os scaffolds foram testados como saíram do gerador; o teste revelou nota 15 aceita e erro 500 em e-mail repetido, e a partir daí cada um foi ampliado com validações, selects, permissões, relatórios e tradução. Usuários seguiu o mesmo formato. Matrículas trocou editar e atualizar por \emph{trocar}.
+
+\subsection{Ações como tipos}
+\begin{lstlisting}
+data EnrollmentsController
+    = EnrollmentsAction
+    | NewEnrollmentAction
+    | ShowEnrollmentAction { enrollmentId :: !(Id Enrollment) }
+    | CreateEnrollmentAction
+    | NewTransferAction { enrollmentId :: !(Id Enrollment) }
+    | CreateTransferAction { enrollmentId :: !(Id Enrollment) }
+    | DeleteEnrollmentAction { enrollmentId :: !(Id Enrollment) }
+\end{lstlisting}
+Cada ação possível é um construtor. O controller trata cada uma num caso de \cod{action}, e o compilador avisa se faltar algum. Um link na view é escrito com o próprio valor, \cod{ShowEnrollmentAction enrollment.id}; se a ação mudar de nome, todos os links deixam de compilar.
+
+\subsection{Permissão antes de qualquer ação}
+\begin{lstlisting}
+instance Controller StudentsController where
+    beforeAction = exigirAcesso Alunos case ?theAction of
+        StudentsAction -> Ler
+        ShowStudentAction {} -> Ler
+        _ -> Escrever
+
+exigirAcesso :: (?context :: ControllerContext, ?request :: Request, ?respond :: Respond) => Recurso -> Acao -> IO ()
+exigirAcesso recurso acao = do
+    ensureIsUser
+    let papel = currentUser.role_
+    unless (podeAcessar papel recurso acao) do
+        setErrorMessage (mensagemDeAcessoNegado papel recurso)
+        earlyReturn (redirectToPath "/")
+\end{lstlisting}
+Cada controller classifica as próprias ações em leitura ou escrita, e \cod{exigirAcesso} consulta a função pura \cod{podeAcessar}. A view esconde botões que o perfil não pode usar, mas a proteção de verdade está aqui: digitar a URL direto também é barrado.
+
+\subsection{Os controllers}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}>{\raggedright\arraybackslash}p{2.6cm}X@{}}
+\toprule
+Controller & O que faz \\
+\midrule
+\cod{Static} & Painel: carrega dados, lê filtros, roda \cod{montarPainel} no \cod{Reader}. \\
+\cod{Sessions} & Login e logout. O login foi reescrito a partir do fluxo do IHP para ter mensagens em português, mantendo hash e bloqueio. \\
+\cod{Students} & CRUD de alunos com CPF cifrado; boletim; lista paginada. \\
+\cod{Courses} & CRUD de cursos; página do curso com estatísticas da turma. \\
+\cod{Enrollments} & Nova matrícula e troca, ambas pelo pipeline em CPS; lista paginada; detalhe com histórico. \\
+\cod{Grades} & Notas só em matrícula ativa; select com as matrículas ativas; lista paginada. \\
+\cod{Users} & Gestão de usuários (só administrador): perfil, senha com hash, desbloqueio, auto-proteção. \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Um formulário do começo ao fim}
+\begin{lstlisting}
+buildStudent :: (?request :: Request) => Student -> Student
+buildStudent student = student
+    |> fill @'["name", "email", "registrationNumber", "cpf"]
+    |> traduzirFalhas
+    |> modify #cpf textoOpcional
+    |> validateField #name (validarCom (validarNaoVazio "nome"))
+    |> validateField #email (validarCom validarEmail)
+    |> validateField #registrationNumber (validarCom validarRa)
+    |> validateField #cpf (validarCom (traverse validarCpf))
+\end{lstlisting}
+O operador \cod{|>} encadeia transformações do registro, da esquerda para a direita. \cod{fill} lê os campos do formulário; \cod{traduzirFalhas} passa para o português os erros de leitura do IHP; cada \cod{validateField} anexa uma falha se o validador puro devolver \cod{Left}. O CPF é opcional, então o campo é \cod{Maybe Text}, e \cod{traverse validarCpf} valida o conteúdo se ele existir: \cod{traverse} atravessa o \cod{Maybe} com uma função que devolve \cod{Either}. Depois vêm \cod{validarUnico} (que consulta o banco só se o campo já passou nas validações anteriores) e \cod{ifValid}, que escolhe entre mostrar o formulário de novo ou gravar. A gravação é \cod{salvarAluno}, uma \cod{Operacao} que cifra o CPF e grava; se qualquer passo falhar, nada é gravado.
+
+% ---------------------------------------------------------------
+\section{Views com HSX, renderizadas no servidor}
+
+Todas as 29 views geram HTML no servidor (SSR). Não há aplicação JavaScript: a página chega pronta. O HSX é conferido na compilação.
+
+\begin{lstlisting}
+renderSituacao :: Situacao -> Html
+renderSituacao situacao = [hsx|<span class={"badge " <> classeSituacao situacao}>{descreverSituacao situacao}</span>|]
+\end{lstlisting}
+Componentes de tela são funções puras de dados para \cod{Html}: \cod{indicador} (cartão de número), \cod{renderSituacao}, \cod{renderEstado} (ativa ou encerrada), \cod{renderPaginacao} e \cod{seletorDePapel}. Este último é escrito à mão porque o \cod{selectField} do IHP gera o rótulo a partir do nome do campo, e o nome \cod{role\_} quebra esse gerador.
+
+O \arq{Layout.hs} monta a página: cabeçalho, menu conforme o perfil (o link Usuários só aparece para o administrador), nome e perfil do usuário, mensagens de sucesso e erro, e o conteúdo. Os formulários usam \cod{formFor}, que liga cada campo ao registro e mostra a falha de validação embaixo dele; a troca de matrícula usa \cod{formForWithOptions} para enviar a uma ação diferente da padrão. As exclusões pedem confirmação em português (\cod{data-confirm}). O campo de semestre traz sugestões vindas da lista infinita de semestres.
+
+A navegação usa Turbolinks e morphdom, do IHP, para trocar só o conteúdo da página. Isso dá a sensação de aplicação de página única sem tirar a lógica do servidor.
+
+% ---------------------------------------------------------------
+\section{As telas, uma a uma}
+
+\subsection{Entrar}
+E-mail e senha. Credenciais erradas mostram ``E-mail ou senha incorretos.'' sem dizer qual dos dois errou. Depois de 10 tentativas erradas a conta fica bloqueada por uma hora; o administrador pode desbloquear redefinindo a senha.
+
+\subsection{Painel}
+Filtros por curso, semestre e situação em curso. Indicadores: alunos, matrículas ativas, notas lançadas, média geral dos alunos, porcentagem de alunos aprovados, melhor desempenho. Ranking dos cinco melhores alunos, com os cursos de cada um. Resumo por curso e contagem de alunos por situação, com o total, que bate com o número de alunos. Lista de quem está em recuperação.
+
+\subsection{Alunos}
+Lista paginada com nome, e-mail e RA. Cadastro com nome, e-mail, RA e CPF opcional, validado pelos dígitos verificadores. A página do aluno mostra o CPF (completo para o administrador, mascarado para o professor; o administrador vê também o valor cifrado guardado no banco), os indicadores das matrículas ativas e o boletim com todas as matrículas, inclusive as encerradas.
+
+\subsection{Cursos}
+Lista com matrículas ativas e média da turma. A página do curso traz média, maior e menor média, aprovados, notas lançadas e a lista de alunos da turma com o estado de cada matrícula.
+
+\subsection{Matrículas}
+Lista paginada com aluno, curso, semestre, estado, média e situação em curso. Nova matrícula: aluno, curso e semestre, com sugestões de semestre. A página da matrícula mostra a média ponderada, a conta feita ($\Sigma$ nota $\times$ peso $\div$ $\Sigma$ peso), a situação e as notas. Uma matrícula ativa tem o botão \emph{Trocar matrícula}: o usuário escolhe o novo curso e semestre, a atual é encerrada e uma nova é criada. A encerrada mostra a data e o link para a nova; a nova mostra de qual veio. Uma matrícula encerrada não aceita nota nem nova troca.
+
+\subsection{Notas}
+Lista paginada. Lançar nota: o select mostra só as matrículas ativas, no formato ``Aluno · Curso · Semestre''; nota de 0 a 10 e peso. Editar e excluir ficam na página da matrícula, só enquanto ela está ativa.
+
+\subsection{Usuários}
+Só para o administrador. Lista com perfil e estado da conta (ativa, bloqueada ou com tentativas erradas). Criar e editar: nome, e-mail, perfil e senha. A senha precisa de 8 caracteres com letras e números e é guardada só como hash. O administrador não pode excluir a si mesmo nem tirar o próprio acesso.
+
+\subsection{O que muda com o perfil professor}
+O menu não mostra Usuários e a URL direta é barrada. Os botões de cadastro aparecem, mas a ação é recusada com a mensagem ``O perfil Professor só pode consultar alunos.''. O CPF aparece mascarado. Lançar, editar e excluir notas continua permitido.
+
+% ---------------------------------------------------------------
+\section{Segurança}
+
+\begin{itemize}
+\item \textbf{Senhas.} Guardadas só como hash PBKDF2-SHA256 com sal aleatório e $2^{17}$ iterações, no formato \cod{sha256|17|sal|hash}. É a mesma família do bcrypt: uma derivação lenta de propósito, com sal por usuário, que torna inviável testar senhas em massa.
+\item \textbf{Bloqueio.} Dez tentativas erradas bloqueiam a conta por uma hora.
+\item \textbf{Sessão.} Cookie cifrado e assinado pelo IHP com a chave de sessão do projeto.
+\item \textbf{Perfis.} Permissão conferida no servidor antes de cada ação, com uma função pura testada.
+\item \textbf{CPF cifrado.} AES-256-GCM com nonce aleatório por gravação; a etiqueta de autenticação detecta qualquer alteração. A chave vem da variável \cod{APP\_CHAVE\_CRIPTOGRAFIA}; em produção, sem ela o app não sobe. O professor vê o CPF mascarado.
+\item \textbf{Injeção de SQL.} Todas as consultas passam pelo QueryBuilder, com parâmetros separados do texto SQL.
+\item \textbf{Mensagens.} Erros internos nunca são mostrados ao usuário; o login não revela se o e-mail existe.
+\end{itemize}
+
+% ---------------------------------------------------------------
+\section{Qualidade: testes}
+
+\subsection{Testes unitários}
+106 testes Hspec sobre o domínio puro, em 12 arquivos: médias e arredondamento, validações, permissões (todas as combinações), relatórios, CPF, criptografia (ida e volta, chave errada, texto adulterado), Reader, leis do functor, avaliação preguiçosa, pipeline em CPS, painel por aluno e tradução de erros. Rodam em milissegundos porque não tocam em banco.
+
+\begin{lstlisting}
+it "lei da composição: fmap (f . g) == fmap f . fmap g" do
+    fmap ((* 2) . (+ 1)) exemplo `shouldBe` (fmap (* 2) . fmap (+ 1)) exemplo
+\end{lstlisting}
+
+\subsection{Testes de integração}
+15 testes em \arq{Test/Integration.hs} rodam contra um PostgreSQL real. Cada execução cria um banco temporário, aplica o \arq{Schema.sql}, roda os cenários e apaga o banco no fim, de modo que nunca toca nos dados de desenvolvimento. Cobrem: constraints recusando dado inválido e voltando como \cod{ErroAplicacao}; registro inexistente como \cod{NaoEncontrado}; pipeline de matrícula com duplicidade e limite; troca de matrícula com histórico; rollback; exclusão em cascata e \cod{SET NULL}; o painel montado a partir do banco; e dois testes de concorrência, com 20 trocas simultâneas da mesma matrícula e matrículas simultâneas contra o limite do semestre.
+
+\subsection{Verificação completa}
+\cod{nix flake check -{}-impure} compila o build de produção e roda unitários e integração num ambiente isolado. O GitHub Actions roda o mesmo comando a cada push.
+
+% ---------------------------------------------------------------
+\section{Teste de estresse}
+\label{sec:estresse}
+
+\subsection{Como foi montado}
+\begin{itemize}
+\item \textbf{Base realista.} \arq{Test/Stress/seed.sql} gera, num banco separado (\cod{app\_stress}), 2\,000 alunos, 40 cursos, 8\,000 matrículas e 32\,000 notas.
+\item \textbf{Servidor de produção.} \arq{Test/Stress/servidor.sh} sobe o build otimizado (\cod{-O1}, runtime com \cod{-A96m -N}) na porta 8090.
+\item \textbf{Gerador de carga em Haskell.} \arq{Test/Stress/Carga.hs}, compilado com \cod{-O2 -threaded}: cada usuário virtual faz login, guarda o cookie e dispara requisições até o tempo acabar. Mede requisições por segundo e os percentis 50, 95 e 99 da latência por rota.
+\end{itemize}
+
+Três cenários: \emph{leitura} (painel com e sem filtro, listas, boletim e matrícula), \emph{escrita} (lançar notas) e \emph{concorrência} (vários usuários trocando a mesma matrícula ao mesmo tempo).
+
+\subsection{O que o teste encontrou}
+\begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Bug de concorrência.} 50 trocas simultâneas da mesma matrícula: 18 aceitas, gerando 18 matrículas ativas e furando o limite de 6 por semestre. Corrigido com a trava por aluno; agora 1 aceita e 49 recusadas.
+\item \textbf{Algoritmo quadrático.} Juntar matrículas com notas filtrava a lista inteira para cada matrícula: cerca de 256 milhões de comparações. Corrigido com índices \cod{Data.Map}.
+\item \textbf{Páginas carregando o banco inteiro.} O boletim de um aluno lia todas as matrículas e notas. Agora lê só as dele; as listas grandes ganharam paginação.
+\item \textbf{Build errado.} O pacote padrão do IHP é compilado sem otimização e roda num núcleo só. O teste passou a usar o \cod{optimized-prod-server}.
+\end{enumerate}
+
+\subsection{Resultados}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{@{}Xrr@{}}
+\toprule
+Cenário & Antes & Depois \\
+\midrule
+Painel, 1 usuário & 10,6 s & 0,3 s \\
+Boletim, 1 usuário & 11 s & 3 ms \\
+Leitura, 10 usuários: vazão & 0,2 req/s & 29 req/s \\
+Leitura, 10 usuários: painel p50 & 106 s & 0,6 s \\
+Leitura, 10 usuários: erros & 40\,\% & 0\,\% \\
+Leitura, 50 usuários & não medido & 18,5 req/s, 0 erros \\
+Escrita, 20 usuários & não medido & 86 req/s, p50 219 ms, 0 erros \\
+50 trocas simultâneas da mesma matrícula & 18 aceitas & 1 aceita \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{Limites conhecidos}
+Com 50 usuários simultâneos o painel leva cerca de 3,7 s (p50), porque cada acesso ainda carrega todas as matrículas e notas para calcular as agregações. Os caminhos para ir além são calcular as somas no SQL ou guardar o painel em cache. Cliente, servidor e banco rodaram na mesma máquina (WSL, 16 núcleos, 8 GB), então os números servem para comparar versões, não como capacidade absoluta.
+
+\subsection{Como rodar}
+\begin{lstlisting}[language={}]
+bash Test/Stress/preparar.sh
+bash Test/Stress/servidor.sh
+ghc -O2 -threaded -rtsopts Test/Stress/Carga.hs -outputdir build/stress -o build/stress/carga
+build/stress/carga leitura 10 30 +RTS -N
+build/stress/carga escrita 20 30 +RTS -N
+build/stress/carga concorrencia 50 +RTS -N
+\end{lstlisting}
+
+% ---------------------------------------------------------------
+\section{Cobertura das sprints}
+\label{sec:sprints}
+
+\newcommand{\linha}[3]{#1 & #2 & #3 \\ \addlinespace[0.35ex]}
+\newenvironment{sprint}{\small\begin{longtable}{@{}>{\raggedright\arraybackslash}p{4.0cm}>{\raggedright\arraybackslash}p{1.9cm}>{\raggedright\arraybackslash}p{7.1cm}@{}}\toprule Pedido & Situação & Como e onde \\ \midrule\endhead}{\bottomrule\end{longtable}}
+
+\subsection{Sprint 0: setup}
+\begin{sprint}
+\linha{Ambiente IHP + Postgres + GHC/Cabal/Nix}{Cumprido}{\arq{flake.nix} e \arq{flake.lock} fixam GHC 9.10.3, IHP 1.6, PostgreSQL 17; \cod{devenv up}; direnv; WSL. README explica como rodar em outra máquina e avisa quando o shell está como root.}
+\linha{Esqueleto do projeto com scaffolding}{Cumprido}{Criado com \cod{ihp-new}: \arq{Main.hs}, \arq{Config/}, \arq{Web/}, \arq{Application/}.}
+\linha{Repositório Git + convenções de código}{Cumprido}{14 commits com Conventional Commits; \arq{.gitignore}; \arq{.stylish-haskell.yaml}; migrations com timestamp Unix; \arq{AGENTS.md}; CI no GitHub Actions.}
+\end{sprint}
+
+\subsection{Sprint 1: fundamentos e modelagem}
+\begin{sprint}
+\linha{Modelos (Student, Course, Enrollment, Grade) com tipos algébricos e records}{Cumprido}{Records gerados do schema e tipos do domínio em \arq{Types.hs}: produtos (\cod{Aluno}, \cod{Matricula}) e somas (\cod{Situacao}, \cod{ErroValidacao}, \cod{UserRole}, \cod{EnrollmentStatus}).}
+\linha{Funções puras de domínio (IMC adaptado para média ponderada, validações)}{Cumprido}{\arq{Media.hs} (\cod{termosDaMedia}, \cod{classificarCom}) e \arq{Validacao.hs}; 106 testes sem IO.}
+\linha{Closures e currying (calculadora de média com pesos fixos)}{Cumprido}{\cod{calculadoraComPesos} e \cod{mediaProvasETrabalho}; \cod{classificar = classificarCom 7 5}; \cod{validarNaoVazio "nome"}.}
+\linha{List comprehensions + pattern matching}{Cumprido}{\cod{termosDaMedia}, \cod{boletim}, \cod{ranking}, \cod{opcoesDeMatricula}; padrões em \cod{podeAcessar}, \cod{resumirAvaliacoes}, \cod{mediaSimples}.}
+\linha{Scaffolds gerados pelo IHP}{Cumprido}{\cod{new-controller} para alunos, cursos, matrículas e notas; usuários no mesmo formato.}
+\linha{Apresentação: ambiente e fundamentação + demo do esqueleto}{Preparado}{Roteiro oral, parte 1.}
+\end{sprint}
+
+\subsection{Sprint 2: CRUD, banco e validações}
+\begin{sprint}
+\linha{CRUD completo de estudantes e cursos}{Cumprido}{\arq{Students.hs}, \arq{Courses.hs} e views; testado no navegador e no banco.}
+\linha{Validações de acesso (roles) e restrições de integridade}{Cumprido}{\cod{podeAcessar} e \cod{exigirAcesso}; constraints no PostgreSQL (FK, UNIQUE, CHECK, ENUM) no lugar de JSON Schema, porque os dados são relacionais.}
+\linha{Queries com map, filter, fold/reduce, concatMap/flatMap}{Cumprido}{\arq{Relatorio.hs}: \cod{concatMap}, \cod{map}, \cod{filter}, \cod{foldl'}, \cod{foldr}; dados lidos com o QueryBuilder.}
+\linha{Apresentação + demo do CRUD}{Preparado}{Roteiro oral, parte 2.}
+\end{sprint}
+
+\subsection{Sprint 3: tópicos avançados e segurança}
+\begin{sprint}
+\linha{Monads: Maybe/Either para validação}{Cumprido}{\cod{validarAvaliacao}, \cod{lerFiltros}, \cod{calculadoraComPesos}, \cod{textoOpcional}.}
+\linha{Monads: IO isolado}{Cumprido}{Domínio sem IO; efeitos em controllers, \arq{Operacoes.hs} e \arq{Config.hs}.}
+\linha{Monads: Reader para configuração}{Cumprido}{\arq{Configuracao.hs}, usado pelo painel com \cod{runReader}.}
+\linha{Functors aplicados a coleções}{Cumprido}{\cod{PorSituacao} com \cod{Functor} e \cod{Foldable} próprios; leis testadas.}
+\linha{Continuation Passing Style em pelo menos um fluxo}{Cumprido}{Pipeline de matrícula em \arq{PipelineMatricula.hs}, usado na matrícula e na troca; \cod{comResultado}.}
+\linha{Lazy evaluation demonstrada}{Cumprido}{\cod{semestresAPartirDe} (lista infinita), \cod{[1 ..]} no ranking, testes com \cod{error} não avaliado.}
+\linha{Hash de senhas + criptografia de campos sensíveis}{Cumprido}{PBKDF2-SHA256 com sal; CPF em AES-256-GCM.}
+\linha{Autenticação completa}{Cumprido}{Login, logout, sessão, bloqueio, perfis, gestão de usuários.}
+\linha{Efeitos colaterais controlados}{Cumprido}{\cod{Operacao} em \cod{ExceptT}, transação com rollback, nonce isolado em \cod{cifrarCampo}.}
+\linha{Apresentação + demo de segurança e monads}{Preparado}{Roteiro oral, parte 3.}
+\end{sprint}
+
+\subsection{Sprint 4: frontend completo, SSR e relatórios}
+\begin{sprint}
+\linha{Views completas com HSX (SSR)}{Cumprido}{29 views em \arq{Web/View/}, todas renderizadas no servidor e conferidas na compilação.}
+\linha{Dashboard com agregações (média, ranking, filtros)}{Cumprido}{\arq{Painel.hs} e \arq{Welcome.hs}: média dos alunos, aprovação, ranking, filtros por curso, semestre e situação.}
+\linha{Componentes reativos (se usar Miso/Obelisk)}{Não usado}{Item opcional. A navegação usa Turbolinks e morphdom do IHP; a lógica continua no servidor.}
+\end{sprint}
+
+\subsection{Sprint 5: qualidade, recuperação e estresse}
+\begin{sprint}
+\linha{Tratamento de erros monádico robusto}{Cumprido}{\cod{ErroAplicacao}, \cod{Operacao = ExceptT ErroAplicacao IO}, \cod{noBanco}, \cod{emTransacao}, tradução de constraints e de erros de formulário.}
+\linha{Testes unitários + de integração}{Cumprido}{106 unitários; 15 de integração com banco temporário, inclusive concorrência.}
+\linha{Teste de estresse (wrk ou ferramenta Haskell)}{Cumprido}{Ferramenta própria em Haskell; achou e corrigiu um bug de concorrência e três gargalos.}
+\linha{Documentação de arquitetura e decisões}{Cumprido}{Este documento (Seções~\ref{sec:arquitetura} a~\ref{sec:operacoes} e~\ref{sec:decisoes}) e o roteiro oral.}
+\linha{Código limpo e tipado}{Em grande parte}{Assinaturas de tipo explícitas no domínio, nas operações e nos helpers; gerador de carga compila com \cod{-Wall} sem avisos. Falta uma passada com \cod{hlint} no projeto inteiro.}
+\linha{Apresentação + app completa do sistema}{Preparado}{Roteiro oral completo; app rodando com dados de demonstração.}
+\end{sprint}
+
+\subsection{Pedidos do professor durante o projeto}
+\begin{itemize}
+\item \textbf{Manter a matrícula antiga e criar uma nova.} A edição de matrícula deu lugar à troca, com histórico, data de encerramento e vínculo entre as duas.
+\item \textbf{Idioma único.} Toda a interface está em português, inclusive mensagens de erro do IHP e do login.
+\item \textbf{``Situação'' para ``Situação em curso''.} Trocado em todas as telas.
+\item \textbf{Ajustar ``matrículas''.} O número do aluno passou a se chamar RA; ``matrícula'' ficou só para a inscrição num curso.
+\item \textbf{Painel contando alunos.} Antes um aluno com duas matrículas aparecia duas vezes no ranking e nas contagens; agora cada aluno conta uma vez.
+\end{itemize}
+
+% ---------------------------------------------------------------
+\section{Decisões de projeto}\label{sec:decisoes}
+
+\subsubsection{IHP como framework}
+Entrega banco, ORM tipado, HTML conferido na compilação, autenticação e geradores num pacote só, com ambiente Nix pronto. Para um projeto de disciplina com cinco sprints, isso deixou o tempo para a parte funcional.
+
+\subsubsection{Domínio puro em português, modelos gerados em inglês}
+A convenção do IHP é inglês para tabelas e records gerados. O domínio, escrito à mão, segue a língua do problema, e a diferença de nomes evita colisões entre as camadas.
+
+\subsubsection{Regras no banco além do Haskell}
+As validações no Haskell dão mensagens boas; as constraints garantem a integridade mesmo se alguém gravar por fora do app. As duas camadas coexistem, e \cod{erroDoBanco} traduz as do banco quando são elas que recusam.
+
+\subsubsection{Erros como valores}
+Falhas previstas são valores (\cod{Either}, \cod{ExceptT}), não exceções. Assim o tipo de cada função diz se ela pode falhar, e o controller é obrigado a tratar os dois casos.
+
+\subsubsection{Configuração em Reader}
+As notas de corte e o tamanho do ranking são lidos por \cod{Reader}. Mudar a regra é mudar um valor em \arq{Config.hs}, e os testes conseguem rodar as mesmas funções com outra configuração.
+
+\subsubsection{Histórico de matrícula}
+Trocar em vez de editar preserva as notas já lançadas e deixa claro, no banco e na tela, de onde cada matrícula veio.
+
+\subsubsection{Trava por aluno via ORM}
+Necessária para corrigir a condição de corrida achada no estresse; feita com o ORM porque o SQL cru do IHP 1.6 roda fora da transação.
+
+\subsubsection{PBKDF2 em vez de bcrypt}
+É o padrão do IHP, integrado ao login e ao bloqueio. Cumpre o mesmo papel do bcrypt e não exigiu reescrever a autenticação.
+
+\subsubsection{AES-GCM para o CPF}
+Cifra com autenticação: além de esconder o dado, detecta adulteração. O nonce aleatório faz o mesmo CPF gerar valores diferentes a cada gravação.
+
+\subsubsection{Sem frontend reativo}
+O enunciado deixa Miso e Obelisk como opção. Renderizar no servidor manteve toda a lógica em Haskell e testável, e o Turbolinks dá navegação fluida.
+
+% ---------------------------------------------------------------
+\section{Limitações e próximos passos}
+\begin{itemize}
+\item Painel com 50 usuários simultâneos em cerca de 3,7 s; somas no SQL ou cache resolveriam.
+\item Passada com \cod{hlint} e limpeza dos avisos do compilador no projeto inteiro.
+\item Páginas de erro 404 e 500 do IHP ainda em inglês no modo de desenvolvimento.
+\item Componentes reativos (Miso) não foram usados.
+\item A configuração de deploy em \arq{Config/nix/} ainda tem os valores de exemplo do IHP.
+\end{itemize}
+
+% ---------------------------------------------------------------
+\section{Como rodar}
+\begin{lstlisting}[language={}]
+cd ~/sistema-gerenciamento-alunos
+devenv up                      # banco + servidor em http://localhost:8000
+nix flake check --impure       # testes unitários, integração e build de produção
+\end{lstlisting}
+Os usuários de teste (administrador e professor) estão no \arq{README.md}. No Windows, os comandos rodam no Ubuntu do WSL, com um usuário comum (o PostgreSQL não roda como root).
+
+\appendix
+\section{Rotas}
+\begin{center}
+\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{8.2cm}@{}}
+\toprule
+Rota & Ação \\
+\midrule
+\endhead
+\cod{GET /} & Painel \\
+\cod{GET /NewSession}, \cod{POST /CreateSession}, \cod{DELETE /DeleteSession} & Entrar e sair \\
+\cod{GET /Students} & Lista de alunos (\cod{?pagina=}) \\
+\cod{GET /NewStudent}, \cod{POST /CreateStudent} & Cadastrar aluno \\
+\cod{GET /ShowStudent?studentId} & Boletim \\
+\cod{GET /EditStudent}, \cod{POST /UpdateStudent} & Editar aluno \\
+\cod{DELETE /DeleteStudent} & Excluir aluno \\
+\cod{GET /Courses}, \cod{GET /ShowCourse} & Cursos \\
+\cod{GET /NewCourse}, \cod{POST /CreateCourse} & Cadastrar curso \\
+\cod{GET /EditCourse}, \cod{POST /UpdateCourse}, \cod{DELETE /DeleteCourse} & Editar e excluir curso \\
+\cod{GET /Enrollments}, \cod{GET /ShowEnrollment} & Matrículas \\
+\cod{GET /NewEnrollment}, \cod{POST /CreateEnrollment} & Nova matrícula \\
+\cod{GET /NewTransfer}, \cod{POST /CreateTransfer} & Trocar matrícula \\
+\cod{DELETE /DeleteEnrollment} & Excluir matrícula \\
+\cod{GET /Grades}, \cod{GET /ShowGrade} & Notas \\
+\cod{GET /NewGrade}, \cod{POST /CreateGrade} & Lançar nota \\
+\cod{GET /EditGrade}, \cod{POST /UpdateGrade}, \cod{DELETE /DeleteGrade} & Editar e excluir nota \\
+\cod{GET /Users}, \cod{GET /NewUser}, \cod{POST /CreateUser} & Usuários \\
+\cod{GET /EditUser}, \cod{POST /UpdateUser}, \cod{DELETE /DeleteUser} & Editar e excluir usuário \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\section{Módulos do domínio}
+\begin{center}
+\small
+\begin{longtable}{@{}>{\raggedright\arraybackslash}p{3.4cm}>{\raggedright\arraybackslash}p{10cm}@{}}
+\toprule
+Módulo & Funções principais \\
+\midrule
+\endhead
+\cod{Types} & \cod{Aluno}, \cod{Curso}, \cod{Avaliacao}, \cod{Matricula}, \cod{Situacao}, \cod{ErroValidacao} \\
+\cod{Validacao} & \cod{validarNota}, \cod{validarPeso}, \cod{validarEmail}, \cod{validarRa}, \cod{validarSemestre}, \cod{validarSenha}, \cod{validarAvaliacao}, \cod{textoOpcional}, \cod{mensagemErro} \\
+\cod{Media} & \cod{mediaSimples}, \cod{mediaPonderada}, \cod{termosDaMedia}, \cod{classificarCom}, \cod{classificar}, \cod{calculadoraComPesos}, \cod{arredondar}, \cod{formatarNota}, \cod{resumirAvaliacoes}, \cod{boletim} \\
+\cod{Relatorio} & \cod{todasAsAvaliacoes}, \cod{matriculasAtivas}, \cod{estatisticas}, \cod{mediaGeral}, \cod{taxaDeAprovacao}, \cod{melhorDesempenho}, \cod{resumoPorCurso} \\
+\cod{Conversao} & \cod{montarMatriculas}, \cod{indicePorId}, \cod{notasPorMatricula}, \cod{opcoesDeMatricula} \\
+\cod{Acesso} & \cod{podeAcessar}, \cod{podeVerDadosSensiveis}, \cod{mensagemDeAcessoNegado} \\
+\cod{Cpf} & \cod{validarCpf}, \cod{digitosVerificadores}, \cod{formatarCpf}, \cod{mascararCpf} \\
+\cod{Criptografia} & \cod{lerChave}, \cod{cifrarComNonce}, \cod{decifrar} \\
+\cod{Configuracao} & \cod{Configuracao}, \cod{classificarConfigurado}, \cod{situacaoConfigurada} \\
+\cod{Colecoes} & \cod{PorSituacao}, \cod{agruparPor}, \cod{paraPares}, \cod{taxaDeAprovacaoDe} \\
+\cod{Semestres} & \cod{proximoSemestre}, \cod{semestresAPartirDe}, \cod{semestreDaData}, \cod{semestresDistintos} \\
+\cod{PipelineMatricula} & \cod{Etapa}, \cod{processarMatricula}, \cod{exigirAtiva}, \cod{mensagemErroMatricula} \\
+\cod{Painel} & \cod{lerFiltros}, \cod{aplicarFiltros}, \cod{desempenhoDe}, \cod{ranking}, \cod{montarPainel} \\
+\cod{Erros} & \cod{ErroAplicacao}, \cod{erroDoBanco}, \cod{mensagemDoErro}, \cod{traduzirMensagemDoFormulario} \\
+\cod{Paginacao} & \cod{paginaDe}, \cod{deslocamento} \\
+\bottomrule
+\end{longtable}
+\end{center}
+
+\end{document}
