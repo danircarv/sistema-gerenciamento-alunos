@@ -5,12 +5,15 @@ module Application.Domain.Conversao
     , avaliacoesDaMatricula
     , matriculaDe
     , montarMatriculas
+    , indicePorId
+    , notasPorMatricula
     , OpcaoMatricula (..)
     , opcoesDeMatricula
     ) where
 
 import IHP.Prelude
 import IHP.ModelSupport (Id)
+import qualified Data.Map.Strict as Map
 import Generated.Types
 import Application.Domain.Types
 
@@ -47,14 +50,26 @@ matriculaDe student course enrollment grades = Matricula
     , avaliacoes = avaliacoesDaMatricula grades enrollment.id
     }
 
+-- | Junta matrícula, aluno, curso e notas. Os índices por id evitam percorrer as
+-- listas inteiras para cada matrícula: a versão anterior, com 'filter', fazia
+-- matrículas × notas comparações e levava 10 s no teste de estresse.
 montarMatriculas :: [Student] -> [Course] -> [Enrollment] -> [Grade] -> [Matricula]
 montarMatriculas students courses enrollments grades = concatMap montar enrollments
   where
-    montar enrollment =
-        [ matriculaDe student course enrollment grades
-        | student <- filter (\student -> student.id == enrollment.studentId) students
-        , course <- filter (\course -> course.id == enrollment.courseId) courses
-        ]
+    alunos = indicePorId students
+    cursos = indicePorId courses
+    notas = notasPorMatricula grades
+    montar enrollment = maybeToList do
+        student <- Map.lookup enrollment.studentId alunos
+        course <- Map.lookup enrollment.courseId cursos
+        pure (matriculaDe student course enrollment (Map.findWithDefault [] enrollment.id notas))
+
+indicePorId :: (HasField "id" registro (Id registro), Ord (Id registro)) => [registro] -> Map.Map (Id registro) registro
+indicePorId registros = Map.fromList [(registro.id, registro) | registro <- registros]
+
+-- | Agrupa as notas por matrícula numa única passada, mantendo a ordem original.
+notasPorMatricula :: [Grade] -> Map.Map (Id Enrollment) [Grade]
+notasPorMatricula grades = Map.fromListWith (flip (<>)) [(grade.enrollmentId, [grade]) | grade <- grades]
 
 -- | Uma matrícula como opção de formulário: "Aluno · Curso · Semestre".
 data OpcaoMatricula = OpcaoMatricula { matriculaDaOpcao :: Enrollment, rotuloDaOpcao :: Text }
@@ -63,6 +78,9 @@ opcoesDeMatricula :: [Student] -> [Course] -> [Enrollment] -> [OpcaoMatricula]
 opcoesDeMatricula students courses enrollments =
     [ OpcaoMatricula { matriculaDaOpcao = enrollment, rotuloDaOpcao = student.name <> " · " <> course.code <> " · " <> enrollment.semester }
     | enrollment <- enrollments
-    , student <- students, student.id == enrollment.studentId
-    , course <- courses, course.id == enrollment.courseId
+    , Just student <- [Map.lookup enrollment.studentId alunos]
+    , Just course <- [Map.lookup enrollment.courseId cursos]
     ]
+  where
+    alunos = indicePorId students
+    cursos = indicePorId courses

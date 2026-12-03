@@ -4,6 +4,7 @@ module Application.Helper.View
     , renderEstado
     , formatarData
     , indicador
+    , renderPaginacao
     , seletorDePapel
     , module Application.Domain.Types
     , module Application.Domain.Media
@@ -14,6 +15,7 @@ module Application.Helper.View
     , module Application.Domain.Configuracao
     , module Application.Domain.Colecoes
     , module Application.Domain.Painel
+    , module Application.Domain.Paginacao
     ) where
 
 import IHP.ViewPrelude
@@ -28,6 +30,7 @@ import Application.Domain.Cpf
 import Application.Domain.Configuracao
 import Application.Domain.Colecoes
 import Application.Domain.Painel
+import Application.Domain.Paginacao
 
 classeSituacao :: Situacao -> Text
 classeSituacao Aprovado = "bg-success"
@@ -48,6 +51,20 @@ renderEstado estado = [hsx|<span class={"badge " <> classe}>{descreverEstado est
 
 formatarData :: UTCTime -> Text
 formatarData = cs . formatTime defaultTimeLocale "%d/%m/%Y"
+
+renderPaginacao :: Pagina -> Text -> Html
+renderPaginacao pagina caminho
+    | pagina.totalDePaginas <= 1 = mempty
+    | otherwise = [hsx|
+        <nav class="d-flex align-items-center gap-3 my-3">
+            {when (temAnterior pagina) (link (pagina.paginaAtual - 1) "← Anterior")}
+            <span class="text-muted">Página {tshow pagina.paginaAtual} de {tshow pagina.totalDePaginas} · {tshow pagina.totalDeItens} no total</span>
+            {when (temProxima pagina) (link (pagina.paginaAtual + 1) "Próxima →")}
+        </nav>
+    |]
+  where
+    link :: Int -> Text -> Html
+    link numero rotulo = [hsx|<a class="btn btn-outline-secondary btn-sm" href={caminho <> "?pagina=" <> tshow numero}>{rotulo}</a>|]
 
 indicador :: Text -> Text -> Html
 indicador rotulo valor = [hsx|

@@ -1,7 +1,7 @@
 module Web.View.Grades.Index where
 import Web.View.Prelude
 
-data IndexView = IndexView { grades :: [Grade], opcoes :: [OpcaoMatricula] }
+data IndexView = IndexView { grades :: [Grade], opcoes :: [OpcaoMatricula], pagina :: Pagina }
 
 instance View IndexView where
     html IndexView { .. } = [hsx|
@@ -22,6 +22,7 @@ instance View IndexView where
                 <tbody>{forEach grades (renderGrade opcoes)}</tbody>
             </table>
         </div>
+        {renderPaginacao pagina (pathTo GradesAction)}
     |]
         where
             breadcrumb = renderBreadcrumb

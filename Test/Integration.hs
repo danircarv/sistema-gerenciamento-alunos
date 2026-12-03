@@ -3,6 +3,7 @@ module Main where
 import Test.Hspec
 import IHP.ControllerPrelude
 import IHP.ModelSupport (withModelContext)
+import Control.Concurrent.Async (forConcurrently)
 import Control.Exception (finally)
 import qualified Data.Text as Text
 import Data.UUID.V4 (nextRandom)
@@ -60,6 +61,10 @@ matricularOuFalhar :: (?modelContext :: ModelContext) => Configuracao -> Enrollm
 matricularOuFalhar configuracao pedido = executar (matricular configuracao pedido) >>= \case
     Right criada -> pure criada
     Left erro -> expectationFailure (cs (mensagemDoErro erro)) >> error "inalcançável"
+
+headDe :: [a] -> a
+headDe (primeiro : _) = primeiro
+headDe [] = error "lista vazia"
 
 notaDe :: Enrollment -> Double -> Grade
 notaDe enrollment valor = newRecord @Grade
@@ -151,6 +156,24 @@ testes = do
             depois.status `shouldBe` Ativa
             total <- query @Enrollment |> filterWhere (#studentId, student.id) |> fetchCount
             total `shouldBe` 1
+
+    describe "concorrência" do
+        it "trocas simultâneas da mesma matrícula: só uma é aceita" do
+            student <- novoAluno "1000050"
+            cursos <- mapM (\numero -> novoCurso ("CONC" <> tshow numero)) [1 .. 20 :: Int]
+            antiga <- matricularOuFalhar configuracaoPadrao (pedidoDe student (headDe cursos) "2026.2")
+            resultados <- forConcurrently (drop 1 cursos) \course ->
+                executar (trocarMatricula configuracaoPadrao antiga.id (newRecord @Enrollment |> set #courseId course.id |> set #semester "2027.1"))
+            length [() | Right _ <- resultados] `shouldBe` 1
+            ativas <- query @Enrollment |> filterWhere (#studentId, student.id) |> filterWhere (#status, Ativa) |> fetchCount
+            ativas `shouldBe` 1
+        it "matrículas simultâneas do mesmo aluno respeitam o limite do semestre" do
+            student <- novoAluno "1000051"
+            cursos <- mapM (\numero -> novoCurso ("LIM" <> tshow numero)) [1 .. 10 :: Int]
+            let limiteTres = configuracaoPadrao { matriculasPorSemestre = 3 }
+            _ <- forConcurrently cursos \course -> executar (matricular limiteTres (pedidoDe student course "2026.2"))
+            total <- query @Enrollment |> filterWhere (#studentId, student.id) |> fetchCount
+            total `shouldBe` 3
 
     describe "transação" do
         it "um erro depois de gravar desfaz a gravação (rollback)" do

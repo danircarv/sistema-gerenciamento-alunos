@@ -14,7 +14,11 @@ instance Controller StudentsController where
         _ -> Escrever
 
     action StudentsAction = do
-        students <- query @Student |> fetch
+        pagina <- paginaPedida <$> (query @Student |> fetchCount)
+        students <- query @Student
+            |> orderBy #name
+            |> naPagina pagina
+            |> fetch
         render IndexView { .. }
 
     action NewStudentAction = do
@@ -23,7 +27,7 @@ instance Controller StudentsController where
 
     action ShowStudentAction { studentId } = do
         student <- fetch studentId
-        matriculas <- matriculasDoAluno student.registrationNumber <$> carregarMatriculas
+        matriculas <- carregarMatriculasDoAluno student.id
         let papel = currentUser.role_
             mostrarCpf = if podeVerDadosSensiveis papel then formatarCpf else mascararCpf
             cpfExibido = case student.cpf of

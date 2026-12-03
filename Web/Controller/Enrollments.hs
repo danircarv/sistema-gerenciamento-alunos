@@ -2,6 +2,7 @@ module Web.Controller.Enrollments where
 
 import Web.Controller.Prelude
 import Data.Traversable (traverse)
+import qualified Data.Map.Strict as Map
 import Web.View.Enrollments.Index
 import Web.View.Enrollments.Form
 import Web.View.Enrollments.New
@@ -15,20 +16,27 @@ instance Controller EnrollmentsController where
         _ -> Escrever
 
     action EnrollmentsAction = do
-        enrollments <- query @Enrollment |> orderByDesc #createdAt |> fetch
-        students <- query @Student |> fetch
-        courses <- query @Course |> fetch
-        grades <- query @Grade |> fetch
-        let linhas =
+        pagina <- paginaPedida <$> (query @Enrollment |> fetchCount)
+        enrollments <- query @Enrollment
+            |> orderByDesc #createdAt
+            |> naPagina pagina
+            |> fetch
+        students <- query @Student |> filterWhereIn (#id, map (.studentId) enrollments) |> fetch
+        courses <- query @Course |> filterWhereIn (#id, map (.courseId) enrollments) |> fetch
+        grades <- query @Grade |> filterWhereIn (#enrollmentId, map (.id) enrollments) |> fetch
+        let alunos = indicePorId students
+            cursos = indicePorId courses
+            notas = notasPorMatricula grades
+            linhas =
                 [ LinhaMatricula
                     { enrollment
                     , student
                     , course
-                    , media = mediaPonderada (avaliacoesDaMatricula grades enrollment.id)
+                    , media = mediaPonderada (map avaliacaoDeGrade (Map.findWithDefault [] enrollment.id notas))
                     }
                 | enrollment <- enrollments
-                , student <- students, student.id == enrollment.studentId
-                , course <- courses, course.id == enrollment.courseId
+                , Just student <- [Map.lookup enrollment.studentId alunos]
+                , Just course <- [Map.lookup enrollment.courseId cursos]
                 ]
         render IndexView { .. }
 

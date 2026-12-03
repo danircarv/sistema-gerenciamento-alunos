@@ -13,8 +13,12 @@ instance Controller GradesController where
         _ -> Escrever
 
     action GradesAction = do
-        grades <- query @Grade |> orderByDesc #createdAt |> fetch
-        opcoes <- todasAsOpcoes
+        pagina <- paginaPedida <$> (query @Grade |> fetchCount)
+        grades <- query @Grade
+            |> orderByDesc #createdAt
+            |> naPagina pagina
+            |> fetch
+        opcoes <- query @Enrollment |> filterWhereIn (#id, map (.enrollmentId) grades) |> fetch >>= opcoesPara
         render IndexView { .. }
 
     action NewGradeAction = do
@@ -26,7 +30,7 @@ instance Controller GradesController where
 
     action ShowGradeAction { gradeId } = do
         grade <- fetch gradeId
-        opcoes <- todasAsOpcoes
+        opcoes <- fetch grade.enrollmentId >>= opcoesPara . pure
         render ShowView { .. }
 
     action EditGradeAction { gradeId } = do
@@ -74,12 +78,13 @@ buildGrade grade = grade
     |> validateField #value (validarCom validarNota)
     |> validateField #weight (validarCom validarPeso)
 
-todasAsOpcoes :: (?modelContext :: ModelContext) => IO [OpcaoMatricula]
-todasAsOpcoes = opcoesDeMatricula
-    <$> (query @Student |> fetch)
-    <*> (query @Course |> fetch)
-    <*> (query @Enrollment |> fetch)
+-- | Rótulos "Aluno · Curso · Semestre" só das matrículas pedidas.
+opcoesPara :: (?modelContext :: ModelContext) => [Enrollment] -> IO [OpcaoMatricula]
+opcoesPara enrollments = opcoesDeMatricula
+    <$> (query @Student |> filterWhereIn (#id, map (.studentId) enrollments) |> fetch)
+    <*> (query @Course |> filterWhereIn (#id, map (.courseId) enrollments) |> fetch)
+    <*> pure enrollments
 
 matriculasAtivasParaNota :: (?modelContext :: ModelContext) => IO [OpcaoMatricula]
 matriculasAtivasParaNota =
-    sortOn (.rotuloDaOpcao) . filter (\opcao -> opcao.matriculaDaOpcao.status == Ativa) <$> todasAsOpcoes
+    query @Enrollment |> filterWhere (#status, Ativa) |> fetch >>= fmap (sortOn (.rotuloDaOpcao)) . opcoesPara

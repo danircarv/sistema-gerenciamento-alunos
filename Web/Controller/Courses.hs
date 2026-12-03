@@ -24,7 +24,7 @@ instance Controller CoursesController where
 
     action ShowCourseAction { courseId } = do
         course <- fetch courseId
-        matriculas <- matriculasDoCurso course.code <$> carregarMatriculas
+        matriculas <- carregarMatriculasDoCurso course.id
         let resumo = resumoDoCurso (matriculasAtivas matriculas) (cursoDeCourse course)
         render ShowView { .. }
 

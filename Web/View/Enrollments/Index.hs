@@ -1,7 +1,7 @@
 module Web.View.Enrollments.Index where
 import Web.View.Prelude
 
-data IndexView = IndexView { linhas :: [LinhaMatricula] }
+data IndexView = IndexView { linhas :: [LinhaMatricula], pagina :: Pagina }
 
 data LinhaMatricula = LinhaMatricula
     { enrollment :: Enrollment
@@ -34,6 +34,7 @@ instance View IndexView where
                 <tbody>{forEach linhas renderEnrollment}</tbody>
             </table>
         </div>
+        {renderPaginacao pagina (pathTo EnrollmentsAction)}
     |]
         where
             breadcrumb = renderBreadcrumb

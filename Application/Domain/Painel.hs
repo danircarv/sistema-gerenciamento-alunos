@@ -15,6 +15,7 @@ module Application.Domain.Painel
 
 import IHP.Prelude
 import Data.List (sortOn)
+import qualified Data.Map.Strict as Map
 import Data.Maybe (mapMaybe)
 import Data.Ord (Down (..))
 import Application.Domain.Types
@@ -57,10 +58,9 @@ data DesempenhoAluno = DesempenhoAluno
     , situacaoDoAluno :: Situacao
     } deriving (Eq, Show)
 
-desempenhoDe :: [Matricula] -> Aluno -> Reader Configuracao DesempenhoAluno
-desempenhoDe matriculas alunoAvaliado = do
-    let matriculasNoFiltro = filter (\matricula -> matricula.aluno.ra == alunoAvaliado.ra) matriculas
-        mediaDoAluno = mediaGeral matriculasNoFiltro
+desempenhoDe :: Aluno -> [Matricula] -> Reader Configuracao DesempenhoAluno
+desempenhoDe alunoAvaliado matriculasNoFiltro = do
+    let mediaDoAluno = mediaGeral matriculasNoFiltro
     situacaoDoAluno <- classificarConfigurado mediaDoAluno
     pure DesempenhoAluno { .. }
 
@@ -68,15 +68,16 @@ desempenhoDe matriculas alunoAvaliado = do
 -- ainda não têm matrícula. Com filtro, só os que têm matrícula ativa nele.
 aplicarFiltros :: Filtros -> [Aluno] -> [Matricula] -> Reader Configuracao [DesempenhoAluno]
 aplicarFiltros Filtros { filtroCurso, filtroSemestre, filtroSituacao } alunos matriculas = do
-    desempenhos <- mapM (desempenhoDe doFiltro) considerados
+    desempenhos <- mapM (\alunoAtual -> desempenhoDe alunoAtual (doAluno alunoAtual)) considerados
     pure (filter naSituacaoPedida desempenhos)
   where
     doFiltro = filter doSemestre (filter doCurso (matriculasAtivas matriculas))
     doCurso matricula = maybe True (== matricula.curso.codigoCurso) filtroCurso
     doSemestre matricula = maybe True (== matricula.semestre) filtroSemestre
+    porAluno = Map.fromListWith (flip (<>)) [(matricula.aluno.ra, [matricula]) | matricula <- doFiltro]
+    doAluno alunoAtual = Map.findWithDefault [] alunoAtual.ra porAluno
     considerados
-        | isJust filtroCurso || isJust filtroSemestre =
-            filter (\alunoAtual -> any (\matricula -> matricula.aluno.ra == alunoAtual.ra) doFiltro) alunos
+        | isJust filtroCurso || isJust filtroSemestre = filter (\alunoAtual -> Map.member alunoAtual.ra porAluno) alunos
         | otherwise = alunos
     naSituacaoPedida desempenho = maybe True (== desempenho.situacaoDoAluno) filtroSituacao
 

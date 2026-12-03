@@ -3,6 +3,11 @@ module Application.Helper.Controller
     , validarUnico
     , traduzirFalhas
     , carregarMatriculas
+    , carregarMatriculasDoAluno
+    , carregarMatriculasDoCurso
+    , montarAPartirDe
+    , paginaPedida
+    , naPagina
     , carregarAlunos
     , semestresSugeridos
     , module Application.Domain.Types
@@ -19,6 +24,7 @@ module Application.Helper.Controller
     , module Application.Domain.Painel
     , module Application.Domain.PipelineMatricula
     , module Application.Domain.Erros
+    , module Application.Domain.Paginacao
     , module Application.Operacoes
     ) where
 
@@ -41,6 +47,7 @@ import Application.Domain.Semestres
 import Application.Domain.Painel
 import Application.Domain.PipelineMatricula
 import Application.Domain.Erros
+import Application.Domain.Paginacao
 import Application.Operacoes
 
 validarCom :: (valor -> Either ErroValidacao resultado) -> valor -> ValidatorResult
@@ -87,6 +94,31 @@ carregarMatriculas = do
     enrollments <- query @Enrollment |> fetch
     grades <- query @Grade |> fetch
     pure (montarMatriculas students courses enrollments grades)
+
+-- | Só as matrículas do aluno, com os alunos, cursos e notas delas. O boletim
+-- carregava o banco inteiro para filtrar um aluno.
+carregarMatriculasDoAluno :: (?modelContext :: ModelContext) => Id Student -> IO [Matricula]
+carregarMatriculasDoAluno studentId =
+    query @Enrollment |> filterWhere (#studentId, studentId) |> orderBy #createdAt |> fetch >>= montarAPartirDe
+
+carregarMatriculasDoCurso :: (?modelContext :: ModelContext) => Id Course -> IO [Matricula]
+carregarMatriculasDoCurso courseId =
+    query @Enrollment |> filterWhere (#courseId, courseId) |> orderBy #createdAt |> fetch >>= montarAPartirDe
+
+montarAPartirDe :: (?modelContext :: ModelContext) => [Enrollment] -> IO [Matricula]
+montarAPartirDe enrollments = do
+    students <- query @Student |> filterWhereIn (#id, map (.studentId) enrollments) |> fetch
+    courses <- query @Course |> filterWhereIn (#id, map (.courseId) enrollments) |> fetch
+    grades <- query @Grade |> filterWhereIn (#enrollmentId, map (.id) enrollments) |> orderBy #createdAt |> fetch
+    pure (montarMatriculas students courses enrollments grades)
+
+paginaPedida :: (?request :: Request) => Int -> Pagina
+paginaPedida totalDeItens = paginaDe 50 totalDeItens (paramOrDefault 1 "pagina")
+
+naPagina :: Pagina -> QueryBuilder tabela -> QueryBuilder tabela
+naPagina pagina consulta = consulta
+    |> limit (fromIntegral pagina.itensPorPagina)
+    |> offset (fromIntegral (deslocamento pagina))
 
 carregarAlunos :: (?modelContext :: ModelContext) => IO [Aluno]
 carregarAlunos = map alunoDeStudent <$> (query @Student |> orderBy #name |> fetch)

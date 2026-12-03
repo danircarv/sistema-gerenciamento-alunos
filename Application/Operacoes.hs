@@ -82,8 +82,20 @@ validarPedido configuracao substituida enrollment = do
         (processarMatricula configuracao.matriculasPorSemestre ativas todas (pedidoDe enrollment) Left Right)
     pure (enrollment |> set #semester pedido.semestrePedido)
 
+-- | Faz as operações de matrícula de um mesmo aluno rodarem uma de cada vez.
+-- O UPDATE trava a linha do aluno até o fim da transação: quem chega depois
+-- espera e, quando continua, já lê o que a anterior gravou. O teste de estresse
+-- mostrou o problema: 50 trocas simultâneas da mesma matrícula geravam 18 matrículas.
+-- A trava usa o ORM porque o SQL cru do IHP não passa pela conexão da transação.
+travarAluno :: (?modelContext :: ModelContext) => Id Student -> Operacao ()
+travarAluno alunoId = do
+    aluno <- noBanco (fetch alunoId)
+    _ <- noBanco (aluno |> set #name aluno.name |> updateRecord)
+    pure ()
+
 matricular :: (?modelContext :: ModelContext) => Configuracao -> Enrollment -> Operacao Enrollment
-matricular configuracao enrollment = do
+matricular configuracao enrollment = emTransacao do
+    travarAluno enrollment.studentId
     validada <- validarPedido configuracao Nothing enrollment
     noBanco (createRecord validada)
 
@@ -91,6 +103,8 @@ matricular configuracao enrollment = do
 -- as notas) e cria uma nova ligada a ela. Tudo ou nada: roda numa transação.
 trocarMatricula :: (?modelContext :: ModelContext) => Configuracao -> Id Enrollment -> Enrollment -> Operacao Enrollment
 trocarMatricula configuracao antigaId nova = emTransacao do
+    alunoDaMatricula <- (.studentId) <$> noBanco (fetch antigaId)
+    travarAluno alunoDaMatricula
     antiga <- noBanco (fetch antigaId)
     exigir ErroDeMatricula (exigirAtiva antiga.status)
     validada <- validarPedido configuracao (Just antiga.id) (nova |> set #studentId antiga.studentId)
@@ -104,8 +118,10 @@ trocarMatricula configuracao antigaId nova = emTransacao do
     pure criada
 
 -- | Só mexe em notas de matrícula ativa: as encerradas são histórico.
-naMatriculaAtiva :: (?modelContext :: ModelContext) => Id Enrollment -> IO a -> Operacao a
-naMatriculaAtiva matriculaId acao = do
+naMatriculaAtiva :: (?modelContext :: ModelContext) => Id Enrollment -> ((?modelContext :: ModelContext) => IO a) -> Operacao a
+naMatriculaAtiva matriculaId acao = emTransacao do
+    alunoDaMatricula <- (.studentId) <$> noBanco (fetch matriculaId)
+    travarAluno alunoDaMatricula
     matricula <- noBanco (fetch matriculaId)
     exigir ErroDeMatricula (exigirAtiva matricula.status)
     noBanco acao
