@@ -36,7 +36,7 @@ O projeto tem 4\,578 linhas em 81 arquivos de código, 38 rotas, 106 testes unit
 
 O sistema é uma aplicação web para uma escola cadastrar alunos, cursos, matrículas e notas. A partir das notas, calcula a média ponderada de cada matrícula e diz se o aluno está aprovado, em recuperação ou reprovado. Um painel junta tudo isso em indicadores, ranking e filtros.
 
-Há dois perfis de usuário. O administrador pode tudo, inclusive gerenciar outros usuários. O professor consulta alunos, cursos e matrículas, lança e corrige notas, mas não altera cadastros nem vê a tela de usuários. Dados sensíveis, como o CPF, ficam cifrados no banco e só o administrador os vê por inteiro.
+Há dois perfis de usuário. O administrador pode tudo, inclusive gerenciar outros usuários. O professor consulta alunos, cursos e matrículas, lança e corrige notas, mas não altera cadastros nem vê a tela de usuários. O CPF fica cifrado no banco e só o administrador o vê por inteiro.
 
 A regra de negócio mora em funções puras, sem acesso a banco nem a rede, testadas isoladamente. O que tem efeito colateral (ler e gravar no banco, sortear um número, ler o relógio) fica concentrado em poucos lugares, com tipos que deixam o efeito visível. Essa separação é a espinha do projeto e aparece em quase todas as seções abaixo.
 
@@ -897,7 +897,7 @@ build/stress/carga concorrencia 50 +RTS -N
 \linha{Functors aplicados a coleções}{Cumprido}{\cod{PorSituacao} com \cod{Functor} e \cod{Foldable} próprios; leis testadas.}
 \linha{Continuation Passing Style em pelo menos um fluxo}{Cumprido}{Pipeline de matrícula em \arq{PipelineMatricula.hs}, usado na matrícula e na troca; \cod{comResultado}.}
 \linha{Lazy evaluation demonstrada}{Cumprido}{\cod{semestresAPartirDe} (lista infinita), \cod{[1 ..]} no ranking, testes com \cod{error} não avaliado.}
-\linha{Hash de senhas + criptografia de campos sensíveis}{Cumprido}{PBKDF2-SHA256 com sal; CPF em AES-256-GCM.}
+\linha{Hash de senhas + criptografia do CPF}{Cumprido}{PBKDF2-SHA256 com sal; CPF em AES-256-GCM.}
 \linha{Autenticação completa}{Cumprido}{Login, logout, sessão, bloqueio, perfis, gestão de usuários.}
 \linha{Efeitos colaterais controlados}{Cumprido}{\cod{Operacao} em \cod{ExceptT}, transação com rollback, nonce isolado em \cod{cifrarCampo}.}
 \linha{Apresentação + demo de segurança e monads}{Preparado}{Roteiro oral, parte 3.}

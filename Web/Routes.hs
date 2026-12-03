@@ -7,6 +7,14 @@ import Web.Types
 GET /    WelcomeAction
 |]
 
+[routes|PrivacyController
+GET /Privacidade PrivacyAction
+|]
+
+[routes|AuditEventsController
+GET /Auditoria AuditEventsAction
+|]
+
 [routes|SessionsController
 GET /NewSession NewSessionAction
 POST /CreateSession CreateSessionAction
@@ -30,6 +38,8 @@ GET /ShowStudent?studentId ShowStudentAction
 GET /EditStudent?studentId EditStudentAction
 POST /UpdateStudent?studentId UpdateStudentAction
 DELETE /DeleteStudent?studentId DeleteStudentAction
+GET /ExportStudent?studentId ExportStudentAction
+DELETE /AnonymizeStudent?studentId AnonymizeStudentAction
 |]
 
 [routes|CoursesController

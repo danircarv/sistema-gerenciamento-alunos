@@ -11,6 +11,8 @@ module Application.Operacoes
     , cpfNormalizado
     , indiceDoCpf
     , indexarCpfsAntigos
+    , registrarEvento
+    , anonimizarAluno
     , matricular
     , trocarMatricula
     , naMatriculaAtiva
@@ -19,6 +21,7 @@ module Application.Operacoes
 import IHP.ControllerPrelude
 import IHP.ModelSupport.Types (HasqlError, HasqlSessionError, RecordNotFoundException)
 import qualified Control.Exception as Exception
+import Control.Monad (void)
 import Control.Monad.Trans.Except (ExceptT (..), except, runExceptT, throwE)
 import qualified Data.Bifunctor as Bifunctor
 import "crypton" Crypto.Random (getRandomBytes)
@@ -28,7 +31,9 @@ import Application.Domain.Configuracao (Configuracao (..))
 import Application.Domain.Cpf (validarCpf)
 import Application.Domain.Criptografia
 import Application.Domain.Erros
+import Application.Domain.Lgpd (DadosAnonimos (..), dadosAnonimos)
 import Application.Domain.PipelineMatricula
+import qualified Data.UUID as UUID
 
 -- | Uma operação que faz IO e pode falhar com um 'ErroAplicacao' em vez de
 -- lançar exceção. Os passos se encadeiam com @do@ e o primeiro erro interrompe o resto.
@@ -97,6 +102,38 @@ indexarCpfsAntigos chave = do
             Just indice -> do
                 gravou <- executar (noBanco (student |> set #cpfHash (Just indice) |> updateRecord))
                 pure (either (const (Just student)) (const Nothing) gravou)
+
+-- | Grava quem fez o quê com os dados de qual aluno. Só guarda ids, para a
+-- auditoria não virar mais uma cópia dos dados pessoais. Os ids não são chave
+-- estrangeira de propósito: o registro precisa sobreviver à exclusão do aluno
+-- ou do usuário.
+registrarEvento :: (?modelContext :: ModelContext) => Id User -> AuditAction -> Maybe (Id Student) -> IO ()
+registrarEvento usuario acao aluno = newRecord @AuditEvent
+    |> set #userId (unpackId usuario)
+    |> set #studentId (unpackId <$> aluno)
+    |> set #action acao
+    |> createRecord
+    |> void
+
+-- | Troca nome, e-mail e RA por valores sem relação com a pessoa e apaga o CPF.
+-- Matrículas e notas ficam: a escola é obrigada a guardar o histórico escolar,
+-- e os indicadores do painel continuam certos. A troca e o registro na
+-- auditoria acontecem na mesma transação.
+anonimizarAluno :: (?modelContext :: ModelContext) => Id User -> Id Student -> Operacao Student
+anonimizarAluno usuario alunoId = emTransacao do
+    aluno <- noBanco (fetch alunoId)
+    agora <- lift getCurrentTime
+    let DadosAnonimos { nomeAnonimo, emailAnonimo, raAnonimo } = dadosAnonimos (UUID.toText (unpackId alunoId))
+    anonimo <- noBanco (aluno
+        |> set #name nomeAnonimo
+        |> set #email emailAnonimo
+        |> set #registrationNumber raAnonimo
+        |> set #cpf Nothing
+        |> set #cpfHash Nothing
+        |> set #anonymizedAt (Just agora)
+        |> updateRecord)
+    noBanco (registrarEvento usuario AnonimizarAluno (Just alunoId))
+    pure anonimo
 
 pedidoDe :: Enrollment -> PedidoMatricula (Id Course)
 pedidoDe enrollment = PedidoMatricula { cursoPedido = enrollment.courseId, semestrePedido = enrollment.semester }

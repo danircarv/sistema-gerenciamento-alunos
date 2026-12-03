@@ -17,6 +17,7 @@ import qualified Test.Domain.SemestresSpec
 import qualified Test.Domain.PipelineMatriculaSpec
 import qualified Test.Domain.PainelSpec
 import qualified Test.Domain.ErrosSpec
+import qualified Test.Domain.LgpdSpec
 
 main :: IO ()
 main = hspec do
@@ -32,3 +33,4 @@ main = hspec do
     Test.Domain.PipelineMatriculaSpec.tests
     Test.Domain.PainelSpec.tests
     Test.Domain.ErrosSpec.tests
+    Test.Domain.LgpdSpec.tests

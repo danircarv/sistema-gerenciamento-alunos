@@ -30,6 +30,9 @@ defaultLayout inner = [hsx|
             {renderFlashMessages}
             {inner}
         </div>
+        <footer class="container border-top mt-5 py-3 small">
+            <a class="text-muted" href={PrivacyAction}>Privacidade e proteção de dados</a>
+        </footer>
     </body>
 </html>
 |]
@@ -44,6 +47,7 @@ renderMenu (Just user) = [hsx|
         <a class="nav-link" href={EnrollmentsAction}>Matrículas</a>
         <a class="nav-link" href={GradesAction}>Notas</a>
         {when (podeAcessar user.role_ Usuarios Ler) linkUsuarios}
+        {when (podeAcessar user.role_ Auditoria Ler) linkAuditoria}
     </div>
     <div class="navbar-nav align-items-center">
         <span class="navbar-text me-3">{user.name} · <span class="badge bg-secondary">{descreverPapel user.role_}</span></span>
@@ -52,6 +56,7 @@ renderMenu (Just user) = [hsx|
 |]
   where
     linkUsuarios = [hsx|<a class="nav-link" href={UsersAction}>Usuários</a>|]
+    linkAuditoria = [hsx|<a class="nav-link" href={AuditEventsAction}>Auditoria</a>|]
 
 stylesheets :: Html
 stylesheets = [hsx|

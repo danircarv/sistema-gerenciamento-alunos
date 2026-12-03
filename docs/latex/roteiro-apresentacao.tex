@@ -17,12 +17,12 @@
 \vspace{6mm}
 \end{flushleft}
 
-Cerca de 25 minutos de fala e demonstração, mais perguntas. Cada bloco traz o tempo, o que dizer (em itálico, para falar com as próprias palavras), o que mostrar na tela e o código que vale abrir se a banca pedir. A análise completa, com todos os detalhes, está no outro documento.
+Cerca de 28 minutos de fala e demonstração, mais perguntas. Cada bloco traz o tempo, o que dizer (em itálico, para falar com as próprias palavras), o que mostrar na tela e o código que vale abrir se a banca pedir. A análise completa, com todos os detalhes, está no outro documento.
 
 \section*{Antes de começar}
 \begin{itemize}
 \item No Ubuntu (WSL): \cod{cd \textasciitilde/sistema-gerenciamento-alunos \&\& devenv up}. Esperar o painel abrir em \cod{http://localhost:8000}.
-\item Duas abas do navegador: uma logada como administrador, outra (janela anônima) como professor. Os logins estão no \arq{README.md}.
+\item Duas abas do navegador: uma logada como administrador, outra (janela anônima) como professor. Os logins estão no \arq{README.md}. A página \cod{/Privacidade} abre sem login.
 \item Editor aberto em \arq{Application/Domain/}, com \arq{Media.hs}, \arq{PipelineMatricula.hs}, \arq{Painel.hs} e \arq{Operacoes.hs} em abas.
 \item Um terminal pronto para \cod{nix flake check -{}-impure} (ou o resultado do último run já na tela, porque leva alguns minutos).
 \item Ter à mão uma matrícula ativa com notas para a troca e um CPF válido de teste (por exemplo 529.982.247-25).
@@ -36,7 +36,7 @@ Cerca de 25 minutos de fala e demonstração, mais perguntas. Cada bloco traz o 
 \bloco{Tecnologias e arquitetura}{2 min}
 \fala{Haskell com o framework IHP, banco PostgreSQL e ambiente declarado com Nix. O código tem camadas: o banco com as restrições, os modelos que o IHP gera a partir dele, o domínio puro em português, uma camada pequena de operações com efeito, e os controllers e views. A regra é que o domínio nunca faz IO; isso é o que permite testar a lógica inteira em milissegundos.}
 \tela{Árvore de pastas: \arq{Application/Domain/}, \arq{Web/Controller/}, \arq{Web/View/}.}
-Números para citar: 4\,578 linhas, 38 rotas, 106 testes unitários, 15 de integração, teste de estresse próprio.
+Números para citar: cerca de 4\,800 linhas de Haskell, 42 rotas, 116 testes unitários, 19 de integração, teste de estresse próprio.
 
 \section*{2. Sprint 0: setup}
 \bloco{Ambiente, esqueleto e Git}{2 min}
@@ -61,7 +61,7 @@ Números para citar: 4\,578 linhas, 38 rotas, 106 testes unitários, 15 de integ
 
 \section*{4. Sprint 2: CRUD, banco e validações}
 \bloco{Demo do CRUD}{2 min}
-\tela{Alunos: cadastrar um aluno com CPF inválido (mostra o erro); corrigir o CPF; ver o boletim; editar; voltar à lista paginada.}
+\tela{Alunos: cadastrar um aluno com CPF inválido (mostra o erro); corrigir o CPF; ver o boletim; editar; voltar à lista paginada. Tentar cadastrar outro aluno com o mesmo CPF, digitado sem pontos: aparece ``Este CPF já está cadastrado''.}
 \fala{Cada operação do CRUD passa por validação pura no formulário, checagem de duplicidade no banco e, por último, as restrições do próprio PostgreSQL.}
 
 \bloco{Permissões e restrições}{1,5 min}
@@ -88,7 +88,7 @@ Números para citar: 4\,578 linhas, 38 rotas, 106 testes unitários, 15 de integ
 
 \bloco{Demo de segurança}{2 min}
 \tela{Aluno com CPF, como administrador: CPF completo e o valor cifrado guardado no banco. O mesmo aluno na aba do professor: CPF mascarado. Usuários: criar com senha fraca (recusada), depois com senha válida.}
-\fala{As senhas ficam só como hash PBKDF2-SHA256 com sal, da mesma família do bcrypt, e dez tentativas erradas bloqueiam a conta. O CPF é cifrado com AES-256-GCM: sem a chave não dá para ler, e qualquer alteração no valor gravado é detectada. Cifrar é uma função pura; o único efeito, sortear o nonce, fica separado.}
+\fala{As senhas ficam só como hash PBKDF2-SHA256 com sal, da mesma família do bcrypt, e dez tentativas erradas bloqueiam a conta. O CPF é cifrado com AES-256-GCM: sem a chave não dá para ler, e qualquer alteração no valor gravado é detectada. Cifrar é uma função pura; o único efeito, sortear o nonce, fica separado. Como o nonce muda a cada gravação, o mesmo CPF nunca gera o mesmo texto cifrado, e o banco não teria como recusar CPF repetido. Por isso guardamos também um HMAC do CPF, que é sempre igual para o mesmo número e depende da chave secreta, e a coluna tem UNIQUE.}
 
 \section*{6. Sprint 4: views e painel}
 \bloco{HSX e dashboard}{2 min}
@@ -105,15 +105,25 @@ Números para citar: 4\,578 linhas, 38 rotas, 106 testes unitários, 15 de integ
 \fala{A pedido do professor, matrícula não é editada. A antiga é encerrada e continua no histórico, e a nova é criada pelo mesmo pipeline, numa transação.}
 
 \bloco{Testes e estresse}{2,5 min}
-\fala{São 106 testes unitários e 15 de integração. Os de integração criam um banco temporário, rodam contra o PostgreSQL de verdade e apagam o banco no fim. O teste de estresse é uma ferramenta nossa em Haskell, contra o build de produção e uma base com 2 mil alunos e 32 mil notas. Ele achou um bug real: 50 pessoas trocando a mesma matrícula ao mesmo tempo geravam 18 matrículas novas. Corrigimos travando o aluno no começo da transação, e agora exatamente uma troca é aceita, com um teste de integração para garantir. Também achou o painel levando 10 segundos com um usuário; com índices por id e consultas só do necessário, caiu para 0,3 segundo, e com 10 usuários simultâneos passamos de 0,2 para 29 requisições por segundo, sem erros.}
+\fala{São 116 testes unitários e 19 de integração. Os de integração criam um banco temporário, rodam contra o PostgreSQL de verdade e apagam o banco no fim. O teste de estresse é uma ferramenta nossa em Haskell, contra o build de produção e uma base com 2 mil alunos e 32 mil notas. Ele achou um bug real: 50 pessoas trocando a mesma matrícula ao mesmo tempo geravam 18 matrículas novas. Corrigimos travando o aluno no começo da transação, e agora exatamente uma troca é aceita, com um teste de integração para garantir. Também achou o painel levando 10 segundos com um usuário; com índices por id e consultas só do necessário, caiu para 0,3 segundo, e com 10 usuários simultâneos passamos de 0,2 para 29 requisições por segundo, sem erros.}
 \tela{Tabela de resultados da seção sobre o teste de estresse, na análise completa; saída do \cod{nix flake check}.}
 
 \bloco{Documentação e código}{0,5 min}
 \fala{A arquitetura e as decisões estão documentadas na análise completa. O código tem assinaturas de tipo explícitas no domínio, nas operações e nos helpers.}
 
-\section*{8. Fechamento}
+\section*{8. LGPD}
+\bloco{O que a lei pede e o que o sistema faz}{1,5 min}
+\fala{O sistema trata dados pessoais de alunos, então a LGPD se aplica. A base legal é a obrigação legal da escola e o contrato de ensino, o artigo 7º, incisos II e V; por isso o cadastro não depende de consentimento. O CPF é dado pessoal, mas não é dado sensível no sentido da lei: sensível é saúde, religião, origem racial, e isso o sistema não coleta. O que já existia cobre a segurança do artigo 46: CPF cifrado, senha com hash, bloqueio de conta e permissão por perfil, com o professor vendo o CPF mascarado, que é o princípio da necessidade. O que acrescentamos foi o que faltava para o titular e para a prestação de contas: um aviso de privacidade público, a cópia dos dados em JSON, a anonimização e um registro de auditoria.}
+\tela{Rodapé: \emph{Privacidade e proteção de dados}. Mostrar a tabela de dados, quem vê e para quê, e a lista de direitos.}
+
+\bloco{Demo: direitos do titular e auditoria}{1,5 min}
+\tela{Como administrador, abrir um aluno de teste: \emph{Exportar dados do aluno (JSON)} e abrir o arquivo. Depois \emph{Anonimizar dados pessoais}: o nome vira ``Aluno anonimizado'' e o boletim continua. Abrir \emph{Auditoria}: aparecem ver CPF, exportar e anonimizar, com usuário e horário. Na aba do professor, o menu não tem Auditoria e a URL é barrada.}
+\fala{O aluno pode pedir a cópia dos seus dados, que é o direito de acesso e de portabilidade do artigo 18; o arquivo traz também a finalidade, a base legal e a informação de que não há compartilhamento. Se ele pede a eliminação, a escola não pode simplesmente apagar, porque é obrigada a guardar o histórico escolar. Então anonimizamos: nome, e-mail, RA e CPF são trocados, e as notas ficam sem ligação com a pessoa. Isso roda numa transação, e uma constraint impede que um aluno anonimizado volte a ter CPF. A auditoria registra quem viu o CPF completo, cadastrou, editou, exportou, anonimizou ou excluiu, e quando. Ela guarda só ids, para não virar mais uma cópia dos dados, e não tem chave estrangeira de propósito, para sobreviver à exclusão do aluno.}
+\tela{\arq{Application/Domain/Lgpd.hs}: \cod{dadosAnonimos} e \cod{exportarDados}, funções puras; \arq{Operacoes.hs}: \cod{anonimizarAluno}.}
+
+\section*{9. Fechamento}
 \bloco{Encerramento}{0,5 min}
-\fala{O sistema cobre as cinco sprints: ambiente reproduzível, modelagem com tipos algébricos, CRUD com permissões e restrições, monads, CPS e segurança, painel com agregações, e uma camada de qualidade que inclui teste de estresse e correção de concorrência. O que fica como próximo passo é otimizar o painel para muitos usuários simultâneos, com somas no SQL ou cache.}
+\fala{O sistema cobre as cinco sprints: ambiente reproduzível, modelagem com tipos algébricos, CRUD com permissões e restrições, monads, CPS e segurança, painel com agregações, uma camada de qualidade que inclui teste de estresse e correção de concorrência, e o que a LGPD pede do sistema: aviso de privacidade, cópia dos dados, anonimização e auditoria. O que fica como próximo passo é otimizar o painel para muitos usuários simultâneos, com somas no SQL ou cache.}
 
 \section*{Perguntas prováveis}
 
@@ -149,5 +159,20 @@ Um aluno com duas matrículas aparecia duas vezes no ranking e nas contagens. Ag
 
 \subsubsection*{E JSON Schema?}
 Os dados são relacionais, então as regras estão como constraints no PostgreSQL, que as aplicam a qualquer cliente.
+
+\subsubsection*{CPF é dado sensível?}
+Não. Na LGPD, dado sensível é a lista do artigo 5º, inciso II: origem racial, religião, opinião política, saúde, vida sexual, dado genético ou biométrico. CPF é dado pessoal comum. Mesmo assim ciframos, porque vazamento de CPF facilita fraude.
+
+\subsubsection*{Por que anonimizar e não apagar?}
+A eliminação a pedido do titular não vale quando a escola precisa guardar o dado por obrigação legal (artigo 16, inciso I), e o histórico escolar é um desses casos. Dado anonimizado deixa de ser dado pessoal (artigo 12), então guardar as notas sem ligação com a pessoa atende os dois lados. O botão de excluir continua para cadastros feitos por engano.
+
+\subsubsection*{A anonimização é irreversível mesmo?}
+No banco, sim: nome, e-mail, RA e CPF são sobrescritos, e o que fica no lugar vem do id do registro, que é sorteado. A ressalva é que numa turma muito pequena a combinação de curso, semestre e notas ainda pode apontar para alguém, e que backups antigos guardam os dados originais até expirarem.
+
+\subsubsection*{Por que o sistema não pede consentimento?}
+Porque consentimento é só uma das bases legais. Matrícula e notas são necessárias para a escola cumprir a lei e o contrato de ensino (artigo 7º, II e V). Pedir consentimento para isso daria ao aluno a ideia errada de que pode revogá-lo e continuar matriculado.
+
+\subsubsection*{O sistema sozinho deixa a escola em conformidade?}
+Não. O sistema dá as ferramentas técnicas. A escola ainda precisa nomear o encarregado (artigo 41), manter o registro das operações de tratamento (artigo 37), ter um plano para comunicar incidentes à ANPD e aos titulares (artigo 48) e um contrato com quem hospeda o sistema, que é operador dos dados.
 
 \end{document}

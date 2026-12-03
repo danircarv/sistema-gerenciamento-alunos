@@ -20,6 +20,10 @@ data SessionsController
 
 data StaticController = WelcomeAction deriving (Eq, Show, Data)
 
+data PrivacyController = PrivacyAction deriving (Eq, Show, Data)
+
+data AuditEventsController = AuditEventsAction deriving (Eq, Show, Data)
+
 data UsersController
     = UsersAction
     | NewUserAction
@@ -37,6 +41,8 @@ data StudentsController
     | EditStudentAction { studentId :: !(Id Student) }
     | UpdateStudentAction { studentId :: !(Id Student) }
     | DeleteStudentAction { studentId :: !(Id Student) }
+    | ExportStudentAction { studentId :: !(Id Student) }
+    | AnonymizeStudentAction { studentId :: !(Id Student) }
     deriving (Eq, Show, Data)
 
 data CoursesController

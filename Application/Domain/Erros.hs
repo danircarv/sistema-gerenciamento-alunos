@@ -31,7 +31,7 @@ mensagemDoErro = \case
     NaoEncontrado oQue -> "Não encontrado: " <> oQue
     RestricaoDoBanco restricao -> mensagemDaRestricao restricao
     FalhaNoBanco _ -> "Não foi possível salvar agora. Tente de novo em instantes."
-    FalhaDeCriptografia -> "Não foi possível proteger o dado sensível. Nada foi salvo."
+    FalhaDeCriptografia -> "Não foi possível cifrar o CPF. Nada foi salvo."
 
 -- | Converte o texto de um erro do PostgreSQL num erro da aplicação,
 -- reconhecendo a restrição violada pelo nome.
@@ -56,6 +56,7 @@ mensagensDasRestricoes =
     , ("enrollments_ref_course_id", "O curso informado não existe")
     , ("students_registration_number_format", "O RA deve ter 7 dígitos")
     , ("students_registration_number_key", "Este RA já está cadastrado")
+    , ("students_anonymized_without_cpf", "Aluno anonimizado não pode ter CPF")
     , ("students_cpf_hash_key", "Este CPF já está cadastrado")
     , ("students_email_format", "Informe um e-mail válido")
     , ("students_email_key", "Este e-mail já está cadastrado")

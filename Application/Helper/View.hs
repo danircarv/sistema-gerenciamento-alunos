@@ -3,6 +3,7 @@ module Application.Helper.View
     , renderSituacao
     , renderEstado
     , formatarData
+    , formatarDataHora
     , indicador
     , renderPaginacao
     , seletorDePapel
@@ -12,6 +13,7 @@ module Application.Helper.View
     , module Application.Domain.Acesso
     , module Application.Domain.Relatorio
     , module Application.Domain.Cpf
+    , module Application.Domain.Lgpd
     , module Application.Domain.Configuracao
     , module Application.Domain.Colecoes
     , module Application.Domain.Painel
@@ -20,6 +22,7 @@ module Application.Helper.View
 
 import IHP.ViewPrelude
 import Data.Time.Format (defaultTimeLocale, formatTime)
+import Data.Time.LocalTime (hoursToTimeZone, utcToLocalTime)
 import Generated.Types
 import Application.Domain.Types
 import Application.Domain.Media
@@ -27,6 +30,7 @@ import Application.Domain.Conversao
 import Application.Domain.Acesso
 import Application.Domain.Relatorio
 import Application.Domain.Cpf
+import Application.Domain.Lgpd
 import Application.Domain.Configuracao
 import Application.Domain.Colecoes
 import Application.Domain.Painel
@@ -51,6 +55,10 @@ renderEstado estado = [hsx|<span class={"badge " <> classe}>{descreverEstado est
 
 formatarData :: UTCTime -> Text
 formatarData = cs . formatTime defaultTimeLocale "%d/%m/%Y"
+
+-- | Horário de Brasília (UTC-3; não há horário de verão desde 2019).
+formatarDataHora :: UTCTime -> Text
+formatarDataHora = cs . formatTime defaultTimeLocale "%d/%m/%Y %H:%M" . utcToLocalTime (hoursToTimeZone (-3))
 
 renderPaginacao :: Pagina -> Text -> Html
 renderPaginacao pagina caminho

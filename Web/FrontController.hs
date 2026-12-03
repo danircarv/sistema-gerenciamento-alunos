@@ -12,12 +12,16 @@ import Web.Controller.Students
 import Web.Controller.Static
 import Web.Controller.Sessions
 import Web.Controller.Users
+import Web.Controller.Privacy
+import Web.Controller.AuditEvents
 
 instance FrontController WebApplication where
     controllers = 
         [ startPage WelcomeAction
         , parseRoute @SessionsController
         , parseRoute @UsersController
+        , parseRoute @PrivacyController
+        , parseRoute @AuditEventsController
         -- Generator Marker
         , parseRoute @GradesController
         , parseRoute @EnrollmentsController

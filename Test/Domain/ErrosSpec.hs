@@ -25,7 +25,7 @@ tests = describe "Application.Domain.Erros" do
         mensagemDoErro (ErroDeValidacao (RaInvalido "12")) `shouldBe` "O RA deve ter 7 dígitos, por exemplo 2026001"
         mensagemDoErro (ErroDeMatricula MatriculaEncerrada)
             `shouldBe` "Esta matrícula está encerrada e fica só no histórico. Use a matrícula nova."
-        mensagemDoErro FalhaDeCriptografia `shouldBe` "Não foi possível proteger o dado sensível. Nada foi salvo."
+        mensagemDoErro FalhaDeCriptografia `shouldBe` "Não foi possível cifrar o CPF. Nada foi salvo."
     it "restrição desconhecida ainda gera mensagem" do
         mensagemDaRestricao "outra_restricao" `shouldBe` "O banco recusou o dado (outra_restricao)."
     it "traduz as mensagens de formulário que o IHP escreve em inglês" do

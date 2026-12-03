@@ -6,6 +6,7 @@ data ShowView = ShowView
     , matriculas :: [Matricula]
     , cpfExibido :: Text
     , cpfNoBanco :: Maybe Text
+    , podeGerenciar :: Bool
     }
 
 instance View ShowView where
@@ -14,6 +15,7 @@ instance View ShowView where
         <h1>{student.name}</h1>
         <p class="text-muted">{student.email} · RA {student.registrationNumber} · CPF {cpfExibido}</p>
         {renderCpfNoBanco cpfNoBanco}
+        {renderDadosPessoais podeGerenciar student}
 
         <div class="row g-3 mb-4">
             {indicador "Média geral" (formatarMedia (mediaGeral ativas))}
@@ -57,3 +59,22 @@ renderCpfNoBanco (Just cifrado) = [hsx|
         <code class="small text-break">{cifrado}</code>
     </details>
 |]
+
+-- | Os pedidos do titular previstos na LGPD (art. 18): a cópia dos dados e a
+-- anonimização. Só o administrador vê os botões; a rota também é barrada.
+renderDadosPessoais :: Bool -> Student -> Html
+renderDadosPessoais podeGerenciar student = case student.anonymizedAt of
+    Just quando -> [hsx|
+        <p class="alert alert-secondary">Dados pessoais anonimizados em {formatarData quando}, a pedido do titular. Matrículas e notas continuam no histórico, sem ligação com a pessoa.</p>
+    |]
+    Nothing | podeGerenciar -> [hsx|
+        <div class="d-flex flex-wrap align-items-center gap-3 mb-4">
+            <a class="btn btn-outline-secondary btn-sm" href={ExportStudentAction student.id} download="">Exportar dados do aluno (JSON)</a>
+            <a class="btn btn-outline-danger btn-sm js-delete" href={AnonymizeStudentAction student.id} data-confirm={avisoDeAnonimizacao}>Anonimizar dados pessoais</a>
+            <a class="small text-muted" href={PrivacyAction}>Como tratamos os dados</a>
+        </div>
+    |]
+    Nothing -> mempty
+  where
+    avisoDeAnonimizacao :: Text
+    avisoDeAnonimizacao = "Anonimizar este aluno? Nome, e-mail, RA e CPF serão substituídos e não poderão ser recuperados. Matrículas e notas continuam no histórico."

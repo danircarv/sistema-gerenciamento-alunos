@@ -75,3 +75,11 @@ This boilerplate does not include an automated deployment job. To deploy your pr
 For issues related to IHP or this project's setup, please refer to the [IHP documentation](https://ihp.digitallyinduced.com/Guide/) or seek help on the [IHP Forum](https://ihp.digitallyinduced.com/community/).
 
 For project-specific issues, please open an issue in this repository.
+
+## LGPD
+
+- **Aviso de privacidade** em `/Privacidade`, aberto sem login e com link no rodapé de todas as páginas: o que é guardado, para quê, quem vê, a base legal (art. 7º, II e V), o prazo de guarda e os direitos do titular.
+- **Cópia dos dados** (art. 18, II e V): na página do aluno, o administrador baixa um JSON com o cadastro, o CPF, as matrículas, as notas, a finalidade e a base legal.
+- **Anonimização** (art. 16 e 18): nome, e-mail, RA e CPF são substituídos numa transação; matrículas e notas continuam no histórico. A constraint `students_anonymized_without_cpf` impede que um aluno anonimizado volte a ter CPF.
+- **Auditoria** em `/Auditoria`, só para o administrador: quem viu o CPF completo, cadastrou, editou, exportou, anonimizou ou excluiu um aluno, e quando. A tabela `audit_events` guarda só ids e não tem chave estrangeira, para o registro sobreviver à exclusão.
+- O que depende da escola, e não do sistema: nomear o encarregado (art. 41), manter o registro das operações de tratamento (art. 37), ter um plano de resposta a incidentes (art. 48) e um contrato com quem hospeda o sistema.

@@ -9,6 +9,7 @@ import Control.Concurrent.Async (forConcurrently)
 import Control.Exception (finally)
 import qualified Data.ByteString as ByteString
 import qualified Data.Text as Text
+import qualified Data.UUID as UUID
 import Data.UUID.V4 (nextRandom)
 import Data.Word (Word8)
 import System.Environment (lookupEnv)
@@ -74,6 +75,14 @@ cpfCifrado :: Word8 -> Text -> Text
 cpfCifrado byteDoNonce cpf =
     fromMaybe (error "falha ao cifrar") (cifrarComNonce chaveDeTeste (ByteString.replicate tamanhoDoNonce byteDoNonce) cpf)
 
+novoAdministrador :: (?modelContext :: ModelContext) => IO User
+novoAdministrador = newRecord @User
+    |> set #name "Administrador de teste"
+    |> set #email "admin@teste.com"
+    |> set #passwordHash "nao-usado"
+    |> set #role_ Admin
+    |> createRecord
+
 headDe :: [a] -> a
 headDe (primeiro : _) = primeiro
 headDe [] = error "lista vazia"
@@ -87,6 +96,32 @@ notaDe enrollment valor = newRecord @Grade
 
 testes :: (?modelContext :: ModelContext) => Spec
 testes = do
+    describe "LGPD" do
+        it "anonimizar apaga os dados pessoais, mantém as notas e registra quem fez" do
+            admin <- novoAdministrador
+            student <- novoAluno "1000060"
+                >>= updateRecord . set #cpf (Just (cpfCifrado 3 "12345678909")) . set #cpfHash (indiceDoCpf chaveDeTeste (Just "12345678909"))
+            course <- novoCurso "LGPD1"
+            enrollment <- matricularOuFalhar configuracaoPadrao (pedidoDe student course "2026.2")
+            _ <- createRecord (notaDe enrollment 8)
+            Right anonimo <- executar (anonimizarAluno admin.id student.id)
+            anonimo.name `shouldBe` "Aluno anonimizado"
+            anonimo.registrationNumber `shouldBe` "ANON-" <> Text.take 8 (Text.filter (/= '-') (UUID.toText (unpackId student.id)))
+            (anonimo.cpf, anonimo.cpfHash) `shouldBe` (Nothing, Nothing)
+            isJust anonimo.anonymizedAt `shouldBe` True
+            notas <- query @Grade |> filterWhere (#enrollmentId, enrollment.id) |> fetchCount
+            notas `shouldBe` 1
+            eventos <- query @AuditEvent |> filterWhere (#studentId, Just (unpackId student.id)) |> fetch
+            map (\evento -> (evento.action, evento.userId)) eventos `shouldBe` [(AnonimizarAluno, unpackId admin.id)]
+            outro <- novoAluno "1000061"
+            liberado <- executar (noBanco (outro |> set #cpfHash (indiceDoCpf chaveDeTeste (Just "12345678909")) |> updateRecord))
+            either (const False) (const True) liberado `shouldBe` True
+        it "o banco recusa CPF em aluno anonimizado" do
+            admin <- fetchOne (query @User)
+            student <- novoAluno "1000062"
+            Right anonimo <- executar (anonimizarAluno admin.id student.id)
+            resultado <- executar (noBanco (anonimo |> set #cpf (Just "qualquer") |> updateRecord))
+            resultado `shouldBe` Left (RestricaoDoBanco "students_anonymized_without_cpf")
     describe "constraints do banco viram erros da aplicação" do
         it "nota fora de 0 a 10" do
             student <- novoAluno "1000001"

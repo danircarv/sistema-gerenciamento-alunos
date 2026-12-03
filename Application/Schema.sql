@@ -1,5 +1,6 @@
 CREATE TYPE user_role AS ENUM ('admin', 'professor');
 CREATE TYPE enrollment_status AS ENUM ('ativa', 'encerrada');
+CREATE TYPE audit_action AS ENUM ('ver_cpf', 'cadastrar_aluno', 'editar_aluno', 'exportar_dados', 'anonimizar_aluno', 'excluir_aluno');
 CREATE TABLE users (
     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY NOT NULL,
     name TEXT NOT NULL,
@@ -16,7 +17,8 @@ CREATE TABLE students (
     registration_number TEXT NOT NULL UNIQUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
     cpf TEXT DEFAULT NULL,
-    cpf_hash TEXT DEFAULT NULL UNIQUE
+    cpf_hash TEXT DEFAULT NULL UNIQUE,
+    anonymized_at TIMESTAMP WITH TIME ZONE DEFAULT NULL
 );
 CREATE TABLE courses (
     id UUID DEFAULT uuid_generate_v4() PRIMARY KEY NOT NULL,
@@ -43,6 +45,14 @@ CREATE TABLE grades (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL,
     weight DOUBLE PRECISION DEFAULT 1 NOT NULL
 );
+CREATE TABLE audit_events (
+    id UUID DEFAULT uuid_generate_v4() PRIMARY KEY NOT NULL,
+    user_id UUID NOT NULL,
+    student_id UUID DEFAULT NULL,
+    action audit_action NOT NULL,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW() NOT NULL
+);
+CREATE INDEX audit_events_created_at_index ON audit_events (created_at);
 CREATE INDEX enrollments_student_id_index ON enrollments (student_id);
 CREATE INDEX enrollments_course_id_index ON enrollments (course_id);
 CREATE INDEX grades_enrollment_id_index ON grades (enrollment_id);
@@ -52,7 +62,8 @@ ALTER TABLE enrollments ADD CONSTRAINT enrollments_ref_course_id FOREIGN KEY (co
 ALTER TABLE grades ADD CONSTRAINT grades_ref_enrollment_id FOREIGN KEY (enrollment_id) REFERENCES enrollments (id) ON DELETE CASCADE;
 ALTER TABLE students ADD CONSTRAINT students_name_not_blank CHECK (btrim(name) <> '');
 ALTER TABLE students ADD CONSTRAINT students_email_format CHECK (regexp_like(email, '^[^@[:space:]]+@[^@[:space:]]+[.][^@[:space:]]+$'));
-ALTER TABLE students ADD CONSTRAINT students_registration_number_format CHECK (regexp_like(registration_number, '^[0-9]{7}$'));
+ALTER TABLE students ADD CONSTRAINT students_registration_number_format CHECK ((anonymized_at IS NOT NULL) OR regexp_like(registration_number, '^[0-9]{7}$'));
+ALTER TABLE students ADD CONSTRAINT students_anonymized_without_cpf CHECK ((anonymized_at IS NULL) OR ((cpf IS NULL) AND (cpf_hash IS NULL)));
 ALTER TABLE courses ADD CONSTRAINT courses_name_not_blank CHECK (btrim(name) <> '');
 ALTER TABLE courses ADD CONSTRAINT courses_code_not_blank CHECK (btrim(code) <> '');
 ALTER TABLE enrollments ADD CONSTRAINT enrollments_semester_format CHECK (regexp_like(semester, '^[0-9]{4}[.][12]$'));

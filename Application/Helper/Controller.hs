@@ -17,6 +17,7 @@ module Application.Helper.Controller
     , module Application.Domain.Acesso
     , module Application.Domain.Relatorio
     , module Application.Domain.Cpf
+    , module Application.Domain.Lgpd
     , module Application.Domain.Criptografia
     , module Application.Domain.Configuracao
     , module Application.Domain.Colecoes
@@ -40,6 +41,7 @@ import Application.Domain.Conversao
 import Application.Domain.Acesso
 import Application.Domain.Relatorio
 import Application.Domain.Cpf
+import Application.Domain.Lgpd
 import Application.Domain.Criptografia
 import Application.Domain.Configuracao
 import Application.Domain.Colecoes

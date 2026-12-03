@@ -2,7 +2,7 @@ module Application.Domain.Acesso
     ( Recurso (..)
     , Acao (..)
     , podeAcessar
-    , podeVerDadosSensiveis
+    , podeVerCpfCompleto
     , mensagemDeAcessoNegado
     , descreverPapel
     , descreverRecurso
@@ -17,6 +17,7 @@ data Recurso
     | Matriculas
     | Notas
     | Usuarios
+    | Auditoria
     deriving (Eq, Show, Enum, Bounded)
 
 data Acao
@@ -27,13 +28,14 @@ data Acao
 podeAcessar :: UserRole -> Recurso -> Acao -> Bool
 podeAcessar Admin _ _ = True
 podeAcessar Professor Usuarios _ = False
+podeAcessar Professor Auditoria _ = False
 podeAcessar Professor _ Ler = True
 podeAcessar Professor Notas Escrever = True
 podeAcessar Professor _ Escrever = False
 
-podeVerDadosSensiveis :: UserRole -> Bool
-podeVerDadosSensiveis Admin = True
-podeVerDadosSensiveis Professor = False
+podeVerCpfCompleto :: UserRole -> Bool
+podeVerCpfCompleto Admin = True
+podeVerCpfCompleto Professor = False
 
 mensagemDeAcessoNegado :: UserRole -> Recurso -> Text
 mensagemDeAcessoNegado papel recurso
@@ -50,3 +52,4 @@ descreverRecurso Cursos = "cursos"
 descreverRecurso Matriculas = "matrículas"
 descreverRecurso Notas = "notas"
 descreverRecurso Usuarios = "usuários"
+descreverRecurso Auditoria = "registros de auditoria"
