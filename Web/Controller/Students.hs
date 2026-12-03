@@ -86,14 +86,29 @@ buildStudent student = student
     |> validateField #registrationNumber (validarCom validarRa)
     |> validateField #cpf (validarCom (traverse validarCpf))
 
-validateStudentIsUnique :: (?modelContext :: ModelContext) => Student -> IO Student
+validateStudentIsUnique :: (?context :: ControllerContext, ?modelContext :: ModelContext) => Student -> IO Student
 validateStudentIsUnique student = student
+    |> set #cpfHash (indiceDoCpf chaveDaAplicacao student.cpf)
     |> validarUnico #email "Este e-mail já está cadastrado"
     >>= validarUnico #registrationNumber "Este RA já está cadastrado"
+    >>= validarCpfUnico
+
+-- | O CPF fica cifrado com nonce aleatório, então a comparação é pelo índice.
+-- O erro vai para o campo #cpf, que é o que aparece no formulário.
+validarCpfUnico :: (?modelContext :: ModelContext) => Student -> IO Student
+validarCpfUnico student = case student.cpfHash of
+    Nothing -> pure student
+    Just indice -> do
+        repetido <- query @Student
+            |> filterWhere (#cpfHash, Just indice)
+            |> filterWhereNot (#id, student.id)
+            |> fetchExists
+        pure if repetido then student |> attachFailure #cpf "Este CPF já está cadastrado" else student
 
 -- | Cifra o CPF e grava. Se a cifra ou o banco falharem, nada é gravado e o erro volta em 'Left'.
+-- Dois cadastros simultâneos com o mesmo CPF passam pela checagem acima, mas o
+-- UNIQUE de cpf_hash recusa o segundo e o erro volta como "Este CPF já está cadastrado".
 salvarAluno :: (?context :: ControllerContext, ?modelContext :: ModelContext) => (Student -> IO Student) -> Student -> Operacao Student
 salvarAluno persistir student = do
-    let cpfLimpo = student.cpf >>= either (const Nothing) Just . validarCpf
-    cpfCifrado <- traverse (cifrarCampo chaveDaAplicacao) cpfLimpo
+    cpfCifrado <- traverse (cifrarCampo chaveDaAplicacao) (cpfNormalizado student.cpf)
     noBanco (persistir (student |> set #cpf cpfCifrado))

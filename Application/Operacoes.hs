@@ -8,6 +8,9 @@ module Application.Operacoes
     , noBanco
     , emTransacao
     , cifrarCampo
+    , cpfNormalizado
+    , indiceDoCpf
+    , indexarCpfsAntigos
     , matricular
     , trocarMatricula
     , naMatriculaAtiva
@@ -22,6 +25,7 @@ import "crypton" Crypto.Random (getRandomBytes)
 import Generated.Types
 import Application.Domain.Types
 import Application.Domain.Configuracao (Configuracao (..))
+import Application.Domain.Cpf (validarCpf)
 import Application.Domain.Criptografia
 import Application.Domain.Erros
 import Application.Domain.PipelineMatricula
@@ -67,6 +71,32 @@ cifrarCampo :: ChaveDeCriptografia -> Text -> Operacao Text
 cifrarCampo chave texto = do
     nonce <- lift (getRandomBytes tamanhoDoNonce)
     maybe (falhar FalhaDeCriptografia) pure (cifrarComNonce chave nonce texto)
+
+-- | Só os 11 dígitos de um CPF válido. 'Nothing' sem CPF ou com CPF inválido.
+cpfNormalizado :: Maybe Text -> Maybe Text
+cpfNormalizado cpf = cpf >>= either (const Nothing) Just . validarCpf
+
+-- | O índice usa o CPF sem pontuação: "529.982.247-25" e "52998224725" são o mesmo aluno.
+indiceDoCpf :: ChaveDeCriptografia -> Maybe Text -> Maybe Text
+indiceDoCpf chave cpf = indiceCego chave <$> cpfNormalizado cpf
+
+-- | Dá índice aos CPFs gravados antes de a coluna cpf_hash existir. Roda na
+-- subida do servidor e não faz nada quando todos já têm índice. Se dois alunos
+-- antigos têm o mesmo CPF, o cadastrado primeiro fica com o índice e os outros
+-- voltam na lista, para alguém corrigir o cadastro.
+indexarCpfsAntigos :: (?modelContext :: ModelContext) => ChaveDeCriptografia -> IO [Student]
+indexarCpfsAntigos chave = do
+    pendentes <- query @Student
+        |> filterWhereNot (#cpf, Nothing)
+        |> filterWhere (#cpfHash, Nothing)
+        |> orderBy #createdAt
+        |> fetch
+    catMaybes <$> forM pendentes \student ->
+        case indiceDoCpf chave (student.cpf >>= decifrar chave) of
+            Nothing -> pure Nothing
+            Just indice -> do
+                gravou <- executar (noBanco (student |> set #cpfHash (Just indice) |> updateRecord))
+                pure (either (const (Just student)) (const Nothing) gravou)
 
 pedidoDe :: Enrollment -> PedidoMatricula (Id Course)
 pedidoDe enrollment = PedidoMatricula { cursoPedido = enrollment.courseId, semestrePedido = enrollment.semester }

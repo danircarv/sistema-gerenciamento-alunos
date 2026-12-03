@@ -56,6 +56,7 @@ mensagensDasRestricoes =
     , ("enrollments_ref_course_id", "O curso informado não existe")
     , ("students_registration_number_format", "O RA deve ter 7 dígitos")
     , ("students_registration_number_key", "Este RA já está cadastrado")
+    , ("students_cpf_hash_key", "Este CPF já está cadastrado")
     , ("students_email_format", "Informe um e-mail válido")
     , ("students_email_key", "Este e-mail já está cadastrado")
     , ("students_name_not_blank", "O nome é obrigatório")

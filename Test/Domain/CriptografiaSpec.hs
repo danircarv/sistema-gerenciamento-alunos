@@ -32,5 +32,10 @@ tests = describe "Application.Domain.Criptografia" do
             trocado = if Text.index cifrado 30 == 'A' then "B" else "A"
             adulterado = Text.take 30 cifrado <> trocado <> Text.drop 31 cifrado
         decifrar chave adulterado `shouldBe` Nothing
+    it "o índice cego é sempre o mesmo para o mesmo texto e muda com a chave" do
+        indiceCego chave "52998224725" `shouldBe` indiceCego chave "52998224725"
+        indiceCego chave "52998224725" `shouldNotBe` indiceCego chave "11144477735"
+        indiceCego chave "52998224725" `shouldNotBe` indiceCego outraChave "52998224725"
+        Text.isInfixOf "52998224725" (indiceCego chave "52998224725") `shouldBe` False
     it "recusa chave com tamanho errado" do
         either (const True) (const False) (lerChave "c2hvcnQ=") `shouldBe` True

@@ -7,8 +7,10 @@ import IHP.ControllerPrelude
 import IHP.ModelSupport (withModelContext)
 import Control.Concurrent.Async (forConcurrently)
 import Control.Exception (finally)
+import qualified Data.ByteString as ByteString
 import qualified Data.Text as Text
 import Data.UUID.V4 (nextRandom)
+import Data.Word (Word8)
 import System.Environment (lookupEnv)
 import System.Process (callProcess)
 import Generated.Types
@@ -64,6 +66,14 @@ matricularOuFalhar configuracao pedido = executar (matricular configuracao pedid
     Right criada -> pure criada
     Left erro -> expectationFailure (cs (mensagemDoErro erro)) >> error "inalcançável"
 
+chaveDeTeste :: ChaveDeCriptografia
+chaveDeTeste = either (error . cs) (\chave -> chave) (lerChave "RBpYSXuyVPOkxYzhQNsC/8kc34Dk/OgNUefPU7r7Oik=")
+
+-- | CPF cifrado do jeito que ficava gravado antes de existir o índice.
+cpfCifrado :: Word8 -> Text -> Text
+cpfCifrado byteDoNonce cpf =
+    fromMaybe (error "falha ao cifrar") (cifrarComNonce chaveDeTeste (ByteString.replicate tamanhoDoNonce byteDoNonce) cpf)
+
 headDe :: [a] -> a
 headDe (primeiro : _) = primeiro
 headDe [] = error "lista vazia"
@@ -94,6 +104,21 @@ testes = do
                 |> set #name "Outro" |> set #email "outro@teste.com" |> set #registrationNumber "12"
                 |> createRecord))
             raInvalido `shouldBe` Left (RestricaoDoBanco "students_registration_number_format")
+        it "CPF repetido, mesmo escrito com outra pontuação" do
+            primeiro <- novoAluno "1000005"
+            _ <- primeiro |> set #cpfHash (indiceDoCpf chaveDeTeste (Just "529.982.247-25")) |> updateRecord
+            segundo <- novoAluno "1000006"
+            repetido <- executar (noBanco (segundo |> set #cpfHash (indiceDoCpf chaveDeTeste (Just "52998224725")) |> updateRecord))
+            repetido `shouldBe` Left (RestricaoDoBanco "students_cpf_hash_key")
+            mensagemDoErro (RestricaoDoBanco "students_cpf_hash_key") `shouldBe` "Este CPF já está cadastrado"
+        it "CPFs gravados antes do índice são indexados e o repetido é apontado" do
+            primeiro <- novoAluno "1000007" >>= updateRecord . set #cpf (Just (cpfCifrado 1 "11144477735"))
+            segundo <- novoAluno "1000008" >>= updateRecord . set #cpf (Just (cpfCifrado 2 "11144477735"))
+            repetidos <- indexarCpfsAntigos chaveDeTeste
+            map (.id) repetidos `shouldBe` [segundo.id]
+            indexado <- fetch primeiro.id
+            indexado.cpfHash `shouldBe` indiceDoCpf chaveDeTeste (Just "11144477735")
+            indexarCpfsAntigos chaveDeTeste >>= (`shouldBe` [segundo.id]) . map (.id)
         it "matrícula encerrada sem data de encerramento" do
             student <- novoAluno "1000004"
             course <- novoCurso "INT2"

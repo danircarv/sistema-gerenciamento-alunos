@@ -25,6 +25,8 @@ Banco de dados num clone novo: o primeiro `devenv up` cria o banco a partir de `
 
 Chave de criptografia: o CPF dos alunos é gravado cifrado (AES-256-GCM). Em desenvolvimento o app usa a chave fixa de `Config/Config.hs`. Em produção, defina `APP_CHAVE_CRIPTOGRAFIA` com 32 bytes em base64 (`head -c 32 /dev/urandom | base64`); sem ela o app não sobe. Trocar a chave deixa ilegíveis os CPFs já gravados.
 
+CPF único: como a cifra usa nonce aleatório, o mesmo CPF nunca gera o mesmo texto cifrado. Por isso cada aluno também guarda em `cpf_hash` um HMAC-SHA256 do CPF sem pontuação, com uma subchave derivada da mesma chave, e o banco tem `UNIQUE` nessa coluna. Na subida, o servidor indexa CPFs gravados antes da coluna existir e avisa no log os alunos com CPF repetido.
+
 ## Usuários de teste (ambiente de desenvolvimento)
 
 Criados por `Application/Fixtures.sql`. São só para desenvolvimento local; não use em produção.
