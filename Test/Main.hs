@@ -1,3 +1,5 @@
+{- buiding test -}
+
 module Main where
 
 import Test.Hspec
