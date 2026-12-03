@@ -15,7 +15,7 @@ import IHP.ControllerPrelude
 import Generated.Types
 import Web.Routes
 
-exigirAcesso :: (?context :: ControllerContext, ?request :: Request) => Recurso -> Acao -> IO ()
+exigirAcesso :: (?context :: ControllerContext, ?request :: Request, ?respond :: Respond) => Recurso -> Acao -> IO ()
 exigirAcesso recurso acao = do
     ensureIsUser
     let papel = currentUser.role_

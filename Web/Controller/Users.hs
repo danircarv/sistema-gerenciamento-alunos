@@ -78,7 +78,7 @@ comNovaSenha senha user = user
     |> set #passwordHash senha
     |> validateField #passwordHash (validarCom validarSenha)
 
-manterProprioAcesso :: (?context :: ControllerContext, ?request :: Request) => User -> User
+manterProprioAcesso :: (?request :: Request, ?respond :: Respond) => User -> User
 manterProprioAcesso user
     | user.id == currentUserId && user.role_ /= Admin =
         user |> attachFailure #role_ "Você não pode remover o próprio acesso de administrador"

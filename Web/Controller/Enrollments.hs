@@ -1,7 +1,9 @@
 module Web.Controller.Enrollments where
 
 import Web.Controller.Prelude
+import Data.Traversable (traverse)
 import Web.View.Enrollments.Index
+import Web.View.Enrollments.Form
 import Web.View.Enrollments.New
 import Web.View.Enrollments.Transfer
 import Web.View.Enrollments.Show

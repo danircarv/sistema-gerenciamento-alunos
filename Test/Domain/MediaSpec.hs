@@ -2,6 +2,7 @@ module Test.Domain.MediaSpec where
 
 import Test.Hspec
 import IHP.Prelude
+import Generated.Enums (EnrollmentStatus (..))
 import Application.Domain.Types
 import Application.Domain.Media
 
@@ -21,7 +22,7 @@ pf :: Curso
 pf = Curso { codigoCurso = "PF101", nomeCurso = "Programação Funcional" }
 
 matriculaCom :: Aluno -> [Avaliacao] -> Matricula
-matriculaCom aluno avaliacoes = Matricula { aluno, curso = pf, semestre = "2026.2", avaliacoes }
+matriculaCom aluno avaliacoes = Matricula { aluno, curso = pf, semestre = "2026.2", estado = Ativa, avaliacoes }
 
 tests :: Spec
 tests = describe "Application.Domain.Media" do

@@ -2,6 +2,7 @@ module Test.Domain.RelatorioSpec where
 
 import Test.Hspec
 import IHP.Prelude
+import Generated.Enums (EnrollmentStatus (..))
 import Application.Domain.Types
 import Application.Domain.Relatorio
 
@@ -17,7 +18,7 @@ bd = Curso { codigoCurso = "BD201", nomeCurso = "Banco de Dados" }
 
 matricula :: Aluno -> Curso -> [Avaliacao] -> Matricula
 matricula alunoDaMatricula cursoDaMatricula avaliacoes =
-    Matricula { aluno = alunoDaMatricula, curso = cursoDaMatricula, semestre = "2026.2", avaliacoes }
+    Matricula { aluno = alunoDaMatricula, curso = cursoDaMatricula, semestre = "2026.2", estado = Ativa, avaliacoes }
 
 ana, bruno, carla :: Aluno
 ana = novoAluno "Ana" "2026001"
@@ -38,6 +39,10 @@ tests = describe "Application.Domain.Relatorio" do
         length (todasAsAvaliacoes matriculas) `shouldBe` 4
     it "map calcula a média de cada matrícula" do
         mediasDasMatriculas matriculas `shouldBe` [Just 8.5, Just 4, Just 6, Nothing]
+    it "separa as matrículas ativas das encerradas" do
+        let encerrada = (matricula bruno bd [avaliacao 10 1]) { estado = Encerrada }
+        matriculasAtivas (encerrada : matriculas) `shouldBe` matriculas
+        map descreverEstado [Ativa, Encerrada] `shouldBe` ["Ativa", "Encerrada"]
     it "descarta matrículas sem nota" do
         mediasComNota matriculas `shouldBe` [8.5, 4, 6]
     it "filter seleciona por situação, aluno e curso" do

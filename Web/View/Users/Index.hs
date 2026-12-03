@@ -10,7 +10,7 @@ instance View IndexView where
         <div class="table-responsive">
             <table class="table">
                 <thead>
-                    <tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Situação</th><th></th><th></th></tr>
+                    <tr><th>Nome</th><th>E-mail</th><th>Perfil</th><th>Conta</th><th></th><th></th></tr>
                 </thead>
                 <tbody>{forEach linhas renderUser}</tbody>
             </table>
